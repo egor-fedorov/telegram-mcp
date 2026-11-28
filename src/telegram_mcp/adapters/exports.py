@@ -7,7 +7,7 @@ import secrets
 from datetime import timedelta
 from pathlib import Path
 
-from telegram_mcp.adapters.private_paths import protect_private_path
+from telegram_mcp.adapters.private_paths import PRIVATE_OPEN_FLAGS, protect_private_path
 from telegram_mcp.adapters.temporary_files import (
     StorageErrors,
     TemporaryEntry,
@@ -73,7 +73,7 @@ class ExportStore:
             part = self.root / (token + ".part")
             path = self.root / (token + (".jsonl" if format == "jsonl" else ".md"))
             try:
-                fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL | PRIVATE_OPEN_FLAGS, 0o600)
                 files.orphans[part] = len(data)
                 with os.fdopen(fd, "wb") as stream:
                     protect_private_path(part)

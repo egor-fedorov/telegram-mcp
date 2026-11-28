@@ -1,12 +1,22 @@
 """Portable exclusive ownership of a Telegram session shared by login and reads."""
 
 import os
+from contextlib import suppress
 from pathlib import Path
 from typing import BinaryIO
 
 import portalocker
 
+from telegram_mcp.adapters.private_paths import PRIVATE_OPEN_FLAGS, protect_private_path
 from telegram_mcp.domain.models import ToolError
+
+
+def _lock_error() -> ToolError:
+    return ToolError(
+        "SESSION_LOCK_ERROR",
+        "Cannot lock the Telegram session. Check the session directory permissions "
+        "and use a local filesystem that supports file locking.",
+    )
 
 
 class SessionLease:
@@ -28,22 +38,34 @@ class SessionLease:
     ) -> None:
         if self.held:
             return
-        lock_path = str(self.path.resolve()) + ".lock"
-        fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+        if self.path.is_symlink() or self.path.is_junction():
+            raise _lock_error()
+        lock_file = Path(str(self.path.parent.resolve() / self.path.name) + ".lock")
+        if lock_file.is_symlink() or lock_file.is_junction():
+            raise _lock_error()
+        try:
+            fd = os.open(lock_file, os.O_CREAT | os.O_RDWR | PRIVATE_OPEN_FLAGS, 0o600)
+        except OSError:
+            raise _lock_error() from None
         stream = os.fdopen(fd, "r+b")
+        locked = False
         try:
             portalocker.lock(stream, portalocker.LOCK_EX | portalocker.LOCK_NB)
+            locked = True
+            protect_private_path(lock_file)
         except portalocker.exceptions.AlreadyLocked:
             stream.close()
             raise ToolError("SESSION_IN_USE", conflict_message) from None
-        except portalocker.exceptions.LockException:
+        except (portalocker.exceptions.LockException, OSError):
+            if locked:
+                with suppress(portalocker.exceptions.LockException):
+                    portalocker.unlock(stream)
             stream.close()
-            raise ToolError(
-                "SESSION_LOCK_ERROR",
-                "Cannot lock the Telegram session. Check the session directory permissions "
-                "and use a local filesystem that supports file locking.",
-            ) from None
+            raise _lock_error() from None
         except BaseException:
+            if locked:
+                with suppress(portalocker.exceptions.LockException):
+                    portalocker.unlock(stream)
             stream.close()
             raise
         self._file = stream

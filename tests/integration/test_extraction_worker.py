@@ -99,6 +99,9 @@ async def test_worker_does_not_inherit_credentials(monkeypatch) -> None:
         "import os,sys;sys.stdin.buffer.read();"
         "assert 'TELEGRAM_API_HASH' not in os.environ;"
         "assert 'AWS_SECRET_ACCESS_KEY' not in os.environ;"
+        "assert not ({'HOME', 'USERPROFILE', 'LOCALAPPDATA', 'TEMP', 'TMP', 'TMPDIR'} "
+        "& {k.upper() for k in os.environ});"
+        "assert os.listdir('.') == [];"
         'print(\'{"format":"docx","text":"safe"}\')'
     )
     replace_worker(monkeypatch, script)
@@ -262,6 +265,8 @@ def read(data, *, strict):
         raise PdfReadError('Recoverable')
     Path({str(marker)!r}).write_text('started')
     time.sleep(60)
+worker.limit_memory = lambda: None
+worker.apply_sandbox = lambda: None
 parsers._read_pdf = read
 worker.main()
 """
@@ -275,3 +280,64 @@ worker.main()
         assert marker.read_text() == "started"
     finally:
         await parser.close()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Landlock isolation is enforced on Linux")
+async def test_real_linux_sandbox_blocks_secret_reads_writes_and_tcp(
+    monkeypatch, tmp_path: Path
+) -> None:
+    import ctypes
+    import socket
+
+    libc = ctypes.CDLL(None, use_errno=True)
+    abi = libc.syscall(444, 0, 0, 1)
+    if abi < 1:
+        pytest.skip("Kernel does not expose Linux Landlock")
+
+    secret = tmp_path / "account.session"
+    secret.write_text("top-secret-session", encoding="utf-8")
+    escape = tmp_path / "escape.txt"
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        port = listener.getsockname()[1]
+        script = f"""
+import socket
+from pathlib import Path
+from telegram_mcp.adapters.extraction import worker, parsers
+from telegram_mcp.domain.extraction import ExtractedDocument
+
+def probe(data):
+    try:
+        Path({str(secret)!r}).read_text()
+        raise AssertionError('Sandbox failed to block reading secret file')
+    except PermissionError:
+        pass
+    try:
+        Path({str(escape)!r}).write_text('escaped')
+        raise AssertionError('Sandbox failed to block writing file')
+    except PermissionError:
+        pass
+    if {int(abi)} >= 4:
+        sock = socket.socket()
+        sock.settimeout(1.0)
+        try:
+            sock.connect(('127.0.0.1', {port}))
+            raise AssertionError('Sandbox failed to block TCP connect')
+        except PermissionError:
+            pass
+        finally:
+            sock.close()
+    return ExtractedDocument(format='docx', text='confined')
+
+parsers.extract_document = probe
+worker.main()
+"""
+        replace_worker(monkeypatch, script)
+        parser = worker.DocumentParser()
+        try:
+            result = await parser.extract(b"input")
+            assert result.text == "confined"
+            assert not escape.exists()
+        finally:
+            await parser.close()

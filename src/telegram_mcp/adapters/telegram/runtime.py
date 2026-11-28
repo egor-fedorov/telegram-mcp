@@ -12,6 +12,7 @@ from telethon import errors, functions
 
 from telegram_mcp.adapters.clock import SystemClock
 from telegram_mcp.adapters.config import Settings
+from telegram_mcp.adapters.private_paths import reject_redirected_database_files
 from telegram_mcp.adapters.session import SessionLease
 from telegram_mcp.adapters.telegram.safe_client import SafeTelegramClient
 from telegram_mcp.adapters.version import get_version
@@ -172,6 +173,12 @@ class TelegramRuntime:
         self._check_cooldown()
         api_id, api_hash = self.settings.credentials()
         path = self.settings.session_path
+        try:
+            reject_redirected_database_files(path)
+        except OSError:
+            raise ToolError(
+                "SESSION_ERROR", "Cannot open a redirected local Telegram session database."
+            ) from None
         if not path.is_file():
             raise ToolError("AUTH_REQUIRED", "No saved Telegram session. Run telegram-mcp login.")
         self.lease.acquire()

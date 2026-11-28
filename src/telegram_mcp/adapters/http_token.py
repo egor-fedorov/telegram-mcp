@@ -6,11 +6,17 @@ import secrets
 import sys
 from pathlib import Path
 
-from telegram_mcp.adapters.private_paths import protect_windows_path
+from telegram_mcp.adapters.private_paths import (
+    PRIVATE_OPEN_FLAGS,
+    create_private_parents,
+    protect_windows_path,
+)
 from telegram_mcp.domain.models import ToolError
 
 
 def protect_token(path: Path) -> None:
+    if path.is_symlink() or path.is_junction():
+        raise OSError("HTTP token path cannot be a symbolic link or junction")
     if sys.platform == "win32":
         try:
             _protect_windows_token(path)
@@ -26,14 +32,17 @@ def _protect_windows_token(path: Path) -> None:
 
 def load_token(path: Path, *, create: bool = False) -> str:
     try:
-        if path.is_symlink() or path.is_junction():
+        if (
+            path.is_symlink()
+            or path.is_junction()
+            or path.parent.is_symlink()
+            or path.parent.is_junction()
+        ):
             raise OSError("HTTP token path cannot be a symbolic link or junction")
         if create:
-            path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            create_private_parents(path.parent)
             try:
-                fd = os.open(
-                    path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0), 0o600
-                )
+                fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | PRIVATE_OPEN_FLAGS, 0o600)
             except FileExistsError:
                 protect_token(path)
             else:
@@ -44,7 +53,7 @@ def load_token(path: Path, *, create: bool = False) -> str:
                 except BaseException:
                     path.unlink(missing_ok=True)
                     raise
-        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        fd = os.open(path, os.O_RDONLY | PRIVATE_OPEN_FLAGS)
         with os.fdopen(fd, "r", encoding="ascii") as stream:
             value = stream.read(1024).strip()
         if re.fullmatch(r"[A-Za-z0-9_-]{43}", value) is None:

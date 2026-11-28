@@ -56,6 +56,7 @@ class CheckpointStore:
         try:
             connection = open_private_database(self.path)
             _migrate(connection)
+            connection.execute("PRAGMA secure_delete = ON")
             self._connection = connection
             return connection
         except (OSError, sqlite3.Error):
@@ -404,6 +405,7 @@ def _create_schema(connection: sqlite3.Connection) -> None:
     if connection.execute("SELECT name FROM sqlite_master").fetchone():
         raise _storage_error()
     connection.execute("PRAGMA auto_vacuum = FULL")
+    connection.execute("PRAGMA secure_delete = ON")
     with connection:
         connection.execute(
             "CREATE TABLE checkpoints (token TEXT PRIMARY KEY, binding TEXT NOT NULL, "

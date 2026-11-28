@@ -54,6 +54,14 @@ maintenance (`files remove` existence checks, real `operations prune-payloads`
 previews, `operations list` filters, and `drafts list` access to preserved user draft
 snapshots).
 
+Security hardening closes remaining symlink/ACL gaps on runtime session opens
+(including SQLite sidecars), `SessionLease` lock files, and `http_token` parent
+directories, enables `secure_delete` and `auto_vacuum = FULL` in `OutboundStore`
+(plus `secure_delete` in `CheckpointStore`), isolates the optional PDF/DOCX
+extraction worker with an empty `cwd`, minimal `env`, POSIX resource limits,
+best-effort Linux Landlock confinement, and a Windows Job Object, and expands
+`private_upload_paths` plus consistent `O_NOFOLLOW | O_BINARY` file opens.
+
 ## Milestones
 
 | ID | Status | Outcome |

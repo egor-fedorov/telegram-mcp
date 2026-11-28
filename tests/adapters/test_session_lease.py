@@ -1,5 +1,6 @@
 """Cross-process locks are the same on Windows, Linux, and macOS."""
 
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -9,6 +10,7 @@ import pytest
 
 from telegram_mcp.adapters.session import SessionLease
 from telegram_mcp.domain.models import ToolError
+from tests.support.windows_acl import assert_windows_token_acl
 
 WORKER = """
 import os, sys
@@ -76,3 +78,29 @@ def test_unavailable_file_lock_is_not_reported_as_contention(
         lease.acquire()
     assert "synthetic-private-path" not in str(caught.value)
     assert not lease.held and handles[0].closed
+
+
+def test_lease_protects_lock_file_and_rejects_symlinks(tmp_path: Path) -> None:
+    session = tmp_path / "account.session"
+    lease = SessionLease(session)
+    lease.acquire()
+    lock_file = Path(str(session) + ".lock")
+    try:
+        if sys.platform == "win32":
+            assert_windows_token_acl(lock_file)
+        else:
+            assert stat.S_IMODE(lock_file.stat().st_mode) == 0o600
+    finally:
+        lease.close()
+    if sys.platform == "win32":
+        return
+    target = tmp_path / "outside.txt"
+    target.write_text("keep", encoding="utf-8")
+    lock_file.unlink()
+    lock_file.symlink_to(target)
+    with pytest.raises(ToolError, match="SESSION_LOCK_ERROR"):
+        SessionLease(session).acquire()
+    link_session = tmp_path / "link.session"
+    link_session.symlink_to(target)
+    with pytest.raises(ToolError, match="SESSION_LOCK_ERROR"):
+        SessionLease(link_session).acquire()
