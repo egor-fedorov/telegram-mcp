@@ -1,15 +1,32 @@
 """Restrict local files and directories before writing private content."""
 
+import os
 import sys
 from pathlib import Path
+
+PRIVATE_OPEN_FLAGS = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+
+
+def reject_redirected_database_files(path: Path) -> None:
+    """Reject a SQLite file or any of its sidecar files if redirected."""
+    for suffix in ("", "-journal", "-wal", "-shm"):
+        candidate = Path(str(path) + suffix)
+        if candidate.is_symlink() or candidate.is_junction():
+            raise OSError("Redirected database file")
 
 
 def create_private_parents(path: Path) -> None:
     """Create missing parent directories privately without modifying pre-existing parents."""
+    if path.is_symlink() or path.is_junction():
+        raise OSError("Private storage cannot use redirected paths")
     missing: list[Path] = []
     current = path
     while not current.exists():
+        if current.is_symlink() or current.is_junction():
+            raise OSError("Private storage cannot use redirected paths")
         missing.append(current)
+        if current.parent == current:
+            break
         current = current.parent
     for candidate in reversed(missing):
         candidate.mkdir(mode=0o700, exist_ok=True)

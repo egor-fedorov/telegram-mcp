@@ -9,7 +9,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import BinaryIO
 
-from telegram_mcp.adapters.private_paths import protect_private_path
+from telegram_mcp.adapters.private_paths import PRIVATE_OPEN_FLAGS, protect_private_path
 from telegram_mcp.adapters.temporary_files import (
     StorageErrors,
     TemporaryEntry,
@@ -134,7 +134,7 @@ class DownloadStore:
             path = self.root / (secrets.token_urlsafe(32) + ".part")
             stream: BinaryIO | None = None
             try:
-                fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600)
+                fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_RDWR | PRIVATE_OPEN_FLAGS, 0o600)
                 stream = os.fdopen(fd, "w+b")
                 protect_private_path(path)
             except OSError:

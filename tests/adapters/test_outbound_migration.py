@@ -54,6 +54,7 @@ async def test_legacy_journal_migration_preserves_values_and_unknown_dates(tmp_p
         with sqlite3.connect(path) as db:
             assert db.execute("SELECT value FROM operations").fetchone()[0] == value
             assert len(db.execute("PRAGMA index_list(operations)").fetchall()) >= 6
+            assert db.execute("PRAGMA auto_vacuum").fetchone()[0] == 1
         duplicate = OutboundOperation.model_validate(legacy)
         duplicate.operation_id = "different"
         assert (await store.create_operation(duplicate)).operation_id == "original"
@@ -129,6 +130,7 @@ async def test_truncated_legacy_date_index_is_rebuilt_without_changing_receipts(
         with closing(sqlite3.connect(path)) as db:
             assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
             assert db.execute("SELECT value FROM operations").fetchone()[0] == original
+            assert db.execute("PRAGMA auto_vacuum").fetchone()[0] == 1
         operation.receipt.status = "failed"
         await store.save_operation(operation)
         assert await store.operation("account", "key") == operation

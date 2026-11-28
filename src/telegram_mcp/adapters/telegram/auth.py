@@ -8,7 +8,11 @@ from typing import Any
 from telethon import TelegramClient
 
 from telegram_mcp.adapters.config import Settings
-from telegram_mcp.adapters.private_paths import create_private_parents, protect_private_path
+from telegram_mcp.adapters.private_paths import (
+    create_private_parents,
+    protect_private_path,
+    reject_redirected_database_files,
+)
 from telegram_mcp.adapters.session import SessionLease
 from telegram_mcp.adapters.telegram.qr_auth import authorize_qr
 from telegram_mcp.adapters.version import get_version
@@ -26,8 +30,7 @@ async def authenticate(
 ) -> None:
     api_id, api_hash = settings.credentials()
     session = settings.session_path
-    if session.is_symlink() or session.is_junction():
-        raise OSError("Session path cannot be a symbolic link or junction")
+    reject_redirected_database_files(session)
     create_private_parents(session.parent)
     lease = SessionLease(session)
     lease.acquire(conflict_message="Stop the MCP server before logging in.")

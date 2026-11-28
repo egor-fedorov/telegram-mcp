@@ -183,19 +183,24 @@ def test_policy_provider_snapshots_current_rules_without_credentials() -> None:
     assert not hasattr(first, "api_hash") and not hasattr(first, "session_path")
 
 
+def _symlink_sidecar(session: Path, suffix: str, target: Path) -> None:
+    Path(str(session) + suffix).symlink_to(target)
+
+
+@pytest.mark.parametrize("suffix", ["", "-journal", "-wal", "-shm"])
 async def test_authentication_rejects_symlink_session_before_opening_client(
-    tmp_path: Path,
+    tmp_path: Path, suffix: str
 ) -> None:
     if sys.platform == "win32":
         pytest.skip("POSIX symlink test")
     target = tmp_path / "target.session"
     target.touch()
-    link = tmp_path / "account.session"
-    link.symlink_to(target)
+    session = tmp_path / "account.session"
+    _symlink_sidecar(session, suffix, target)
     factory = Mock()
     with pytest.raises(OSError):
         await authenticate(
-            settings_for(link),
+            settings_for(session),
             phone=Mock(),
             code=Mock(),
             password=Mock(),

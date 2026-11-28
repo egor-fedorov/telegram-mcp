@@ -71,3 +71,26 @@ def test_http_token_rejects_symlink_path(tmp_path: Path) -> None:
         load_token(link, create=True)
     with pytest.raises(ToolError, match="HTTP_TOKEN_ERROR"):
         load_token(link)
+
+
+def test_http_token_creates_private_parents_and_rejects_symlink_parent(tmp_path: Path) -> None:
+    nested = tmp_path / "outer" / "inner" / "mcp.token"
+    token = load_token(nested, create=True)
+    assert len(token) == 43
+    if sys.platform == "win32":
+        assert_windows_token_acl(nested.parent, directory=True)
+        assert_windows_token_acl(nested.parent.parent, directory=True)
+    else:
+        assert stat.S_IMODE(nested.parent.stat().st_mode) == 0o700
+        assert stat.S_IMODE(nested.parent.parent.stat().st_mode) == 0o700
+    if sys.platform == "win32":
+        return
+    target_dir = tmp_path / "real_dir"
+    target_dir.mkdir()
+    (target_dir / "mcp.token").write_text("a" * 43 + "\n", encoding="ascii")
+    link_dir = tmp_path / "link_dir"
+    link_dir.symlink_to(target_dir, target_is_directory=True)
+    with pytest.raises(ToolError, match="HTTP_TOKEN_ERROR"):
+        load_token(link_dir / "mcp.token", create=True)
+    with pytest.raises(ToolError, match="HTTP_TOKEN_ERROR"):
+        load_token(link_dir / "mcp.token")

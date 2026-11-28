@@ -66,15 +66,27 @@ class Settings(Model):
 
     def private_upload_paths(self) -> tuple[Path, ...]:
         data = user_data_path("telegram-mcp")
-        paths = (
+        outbound = self.session_path.with_suffix(".outbound.sqlite3")
+        paths: list[Path] = [
             self.http_token_path,
-            self._source_path or config_path(),
+            config_path(),
             user_config_path("telegram-mcp"),
             user_cache_path("telegram-mcp"),
+            data,
             data / "watches",
             data / "checkpoints",
-        )
-        return (*paths, self.archive_directory) if self.archive_directory is not None else paths
+            Path(str(self.session_path) + ".lock"),
+            *(
+                Path(str(db) + suffix)
+                for db in (self.session_path, outbound)
+                for suffix in ("", "-journal", "-wal", "-shm")
+            ),
+        ]
+        if self._source_path is not None:
+            paths.append(self._source_path)
+        if self.archive_directory is not None:
+            paths.append(self.archive_directory)
+        return tuple(paths)
 
     @field_validator("timezone")
     @classmethod

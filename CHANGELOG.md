@@ -17,6 +17,13 @@ A version entry describes its target artifact. Verify publication on [PyPI](http
 - Fix local maintenance CLI previews and inspection: count prunable payloads on `operations prune-payloads`, fail `files remove` with `FILE_UNAVAILABLE` for unknown IDs while previewing file metadata, add optional filters and offline `unknown` status projection to `operations list`, enforce ASCII canonical `--chat-id` validation in `checkpoints`, and add `telegram-mcp drafts list [--chat-id=ID]` to inspect locally preserved pre-replacement user draft snapshots.
 - Format `connect` bridge tool errors with `exclude_none=True` and distinguish `SHARED_SERVER_TIMEOUT`, `SERVER_BUSY`, preserved `ToolError`s, and unexpected local exceptions from `SHARED_SERVER_UNAVAILABLE`.
 
+### Security
+
+- Reject redirected symlinks/junctions on `account.session` and its SQLite sidecars (`-journal`, `-wal`, `-shm`) during both login and runtime startup, protect `SessionLease` `.lock` files with `O_NOFOLLOW` and private permissions/Windows ACLs, and create `http_token` parent directories privately without following symlinks.
+- Enable `PRAGMA secure_delete = ON` and `PRAGMA auto_vacuum = FULL` (with one-time legacy `VACUUM` migration) in `OutboundStore`, and enable `PRAGMA secure_delete = ON` in `CheckpointStore`, so deleted files and pruned payloads are overwritten and reclaimed on disk.
+- Confine the optional document extraction worker with an empty private working directory, minimal environment (omitting `HOME`/`USERPROFILE`/`TEMP`), POSIX resource limits (`RLIMIT_CPU`, `RLIMIT_FSIZE=0`, `RLIMIT_CORE=0`, `RLIMIT_NOFILE`, plus `RLIMIT_AS` on Linux), best-effort Linux Landlock filesystem/TCP/IPC sandboxing, and a memory- and process-bounded Windows Job Object.
+- Expand `Settings.private_upload_paths()` to cover the entire `user_data_path("telegram-mcp")` directory, both default and custom configuration paths, and session/outbound database files, and standardize `O_NOFOLLOW | O_BINARY` across all private file `os.open` calls.
+
 ## [0.9.0] - 2026-11-25
 
 ### Message actions

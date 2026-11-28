@@ -46,23 +46,29 @@ class OutboundStore:
 
     def _open(self) -> sqlite3.Connection:
         db = open_private_database(self.path)
-        db.executescript("""
-            CREATE TABLE IF NOT EXISTS files (
-                id TEXT PRIMARY KEY, account TEXT NOT NULL, metadata TEXT NOT NULL,
-                data BLOB NOT NULL);
-            CREATE TABLE IF NOT EXISTS operations (
-                id TEXT PRIMARY KEY, account TEXT NOT NULL, key TEXT NOT NULL,
-                value TEXT NOT NULL, chat_id TEXT, kind TEXT, status TEXT, created_at REAL,
-                dispatched INTEGER, UNIQUE(account, key));
-            CREATE TABLE IF NOT EXISTS drafts (
-                account TEXT NOT NULL, chat TEXT NOT NULL, value TEXT NOT NULL,
-                previous TEXT NOT NULL, PRIMARY KEY(account, chat));
-            CREATE TABLE IF NOT EXISTS cooldowns (
-                account TEXT NOT NULL, scope TEXT NOT NULL, until TEXT NOT NULL,
-                PRIMARY KEY(account, scope));
-        """)
         try:
+            db.execute("PRAGMA secure_delete = ON")
+            if db.execute("SELECT name FROM sqlite_master").fetchone() is None:
+                db.execute("PRAGMA auto_vacuum = FULL")
+            db.executescript("""
+                CREATE TABLE IF NOT EXISTS files (
+                    id TEXT PRIMARY KEY, account TEXT NOT NULL, metadata TEXT NOT NULL,
+                    data BLOB NOT NULL);
+                CREATE TABLE IF NOT EXISTS operations (
+                    id TEXT PRIMARY KEY, account TEXT NOT NULL, key TEXT NOT NULL,
+                    value TEXT NOT NULL, chat_id TEXT, kind TEXT, status TEXT, created_at REAL,
+                    dispatched INTEGER, UNIQUE(account, key));
+                CREATE TABLE IF NOT EXISTS drafts (
+                    account TEXT NOT NULL, chat TEXT NOT NULL, value TEXT NOT NULL,
+                    previous TEXT NOT NULL, PRIMARY KEY(account, chat));
+                CREATE TABLE IF NOT EXISTS cooldowns (
+                    account TEXT NOT NULL, scope TEXT NOT NULL, until TEXT NOT NULL,
+                    PRIMARY KEY(account, scope));
+            """)
             prepare_indexes(db)
+            if db.execute("PRAGMA auto_vacuum").fetchone()[0] != 1:
+                db.execute("PRAGMA auto_vacuum = FULL")
+                db.execute("VACUUM")
         except BaseException:
             db.close()
             raise

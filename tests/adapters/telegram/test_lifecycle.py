@@ -273,3 +273,27 @@ async def test_catalog_message_and_forum_gateways_share_one_runtime(tmp_path: Pa
         await backend.close()
     client.disconnect.assert_awaited_once()
     assert_session_released(settings)
+
+
+def _replace_with_symlink(path: Path, target: Path) -> None:
+    if path.exists():
+        path.unlink()
+    path.symlink_to(target)
+
+
+@pytest.mark.parametrize("suffix", ["", "-journal", "-wal", "-shm"])
+async def test_runtime_rejects_symlinked_session_or_sidecar(tmp_path: Path, suffix: str) -> None:
+    import sys
+
+    if sys.platform == "win32":
+        pytest.skip("POSIX symlink test")
+    settings = settings_for_session(tmp_path)
+    target = tmp_path / "target.session"
+    target.touch()
+    _replace_with_symlink(Path(str(settings.session_path) + suffix), target)
+    constructor = Mock()
+    runtime = TelegramRuntime(settings, client_factory=constructor)
+    with pytest.raises(ToolError, match="SESSION_ERROR"):
+        await runtime.ensure()
+    constructor.assert_not_called()
+    assert not runtime.lease.held

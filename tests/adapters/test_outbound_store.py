@@ -211,3 +211,72 @@ async def test_prune_payloads_preview_and_file_existence_checks(tmp_path):
         assert isinstance(previous, dict) and previous["text"] == "User backup"
     finally:
         await store.close()
+
+
+async def test_outbound_store_secure_delete_wipes_bytes_and_auto_vacuums(tmp_path):
+    import sqlite3
+
+    store = OutboundStore(tmp_path / "account.session")
+    try:
+        file_canary = b"SECRET-FILE-CANARY-" * 4096
+        registered = await store.register(
+            "one", "secret.bin", "application/octet-stream", file_canary, BASE
+        )
+        await store.create_operation(
+            OutboundOperation(
+                operation_id="op-wipe",
+                account_id="one",
+                idempotency_key="op-wipe",
+                kind="message",
+                request_hash="hash-wipe",
+                payload={"text": "SECRET-OP-CANARY-9999"},
+                chat_id="1",
+                random_id=77,
+                dispatched=True,
+                receipt=SendReceipt(operation_id="op-wipe", status="sent", chat_id="1"),
+            )
+        )
+        with sqlite3.connect(store.path) as db:
+            assert db.execute("PRAGMA auto_vacuum").fetchone()[0] == 1
+        raw_before = store.path.read_bytes()
+        assert b"SECRET-FILE-CANARY-" in raw_before
+        assert b"SECRET-OP-CANARY-9999" in raw_before
+        size_before = store.path.stat().st_size
+
+        assert await store.remove_file(registered.file_id) is True
+        assert await store.prune_payloads(apply=True) == 1
+        raw_after = store.path.read_bytes()
+        assert b"SECRET-FILE-CANARY-" not in raw_after
+        assert b"SECRET-OP-CANARY-9999" not in raw_after
+        assert store.path.stat().st_size < size_before
+    finally:
+        await store.close()
+
+
+async def test_private_upload_paths_blocks_user_data_dir_and_both_configs(tmp_path, monkeypatch):
+    data_dir = tmp_path / "user_data"
+    data_dir.mkdir()
+    monkeypatch.setattr("telegram_mcp.adapters.config.user_data_path", lambda _app: data_dir)
+    default_config = tmp_path / "default.toml"
+    default_config.write_text("", encoding="utf-8")
+    monkeypatch.setenv("TELEGRAM_MCP_CONFIG", str(default_config))
+    custom_config = tmp_path / "custom.toml"
+    custom_config.write_text("", encoding="utf-8")
+    settings = load_settings(custom_config)
+    store = OutboundStore(
+        tmp_path / "active.session", (tmp_path,), private_paths=settings.private_upload_paths()
+    )
+    try:
+        for secret in (
+            data_dir / "other-profile.session",
+            data_dir / "other-profile.outbound.sqlite3",
+            default_config,
+            custom_config,
+            settings.session_path,
+        ):
+            secret.parent.mkdir(parents=True, exist_ok=True)
+            secret.write_bytes(b"synthetic-secret")
+            with pytest.raises(ToolError, match="FILE_ACCESS_DENIED"):
+                await store.import_local("one", str(secret), BASE)
+    finally:
+        await store.close()

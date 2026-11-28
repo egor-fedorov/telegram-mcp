@@ -4,17 +4,19 @@ import os
 import sqlite3
 from pathlib import Path
 
-from telegram_mcp.adapters.private_paths import prepare_private_directory, protect_private_path
+from telegram_mcp.adapters.private_paths import (
+    PRIVATE_OPEN_FLAGS,
+    prepare_private_directory,
+    protect_private_path,
+    reject_redirected_database_files,
+)
 
 
 def open_private_database(path: Path) -> sqlite3.Connection:
     prepare_private_directory(path.parent)
-    for suffix in ("", "-journal", "-wal", "-shm"):
-        candidate = Path(str(path) + suffix)
-        if candidate.is_symlink() or candidate.is_junction():
-            raise OSError("Redirected database file")
+    reject_redirected_database_files(path)
     # Windows text mode can remove a trailing CTRL+Z merely by opening the file.
-    flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    flags = os.O_CREAT | os.O_RDWR | PRIVATE_OPEN_FLAGS
     fd = os.open(path, flags, 0o600)
     os.close(fd)
     protect_private_path(path)

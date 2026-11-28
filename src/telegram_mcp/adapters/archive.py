@@ -14,7 +14,11 @@ from datetime import datetime
 from functools import partial
 from pathlib import Path
 
-from telegram_mcp.adapters.private_paths import prepare_private_directory, protect_private_path
+from telegram_mcp.adapters.private_paths import (
+    PRIVATE_OPEN_FLAGS,
+    prepare_private_directory,
+    protect_private_path,
+)
 from telegram_mcp.application.ports import Clock
 from telegram_mcp.domain.archiving import ArchiveSource
 from telegram_mcp.domain.models import SavedFile, ToolError
@@ -205,7 +209,9 @@ class ArchiveStore:
             protect_private_path(staging, directory=True)
             for filename, content in ((path.name, data), ("metadata.json", metadata)):
                 target = staging / filename
-                fd = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+                fd = os.open(
+                    target, os.O_CREAT | os.O_EXCL | os.O_WRONLY | PRIVATE_OPEN_FLAGS, 0o600
+                )
                 with os.fdopen(fd, "wb") as stream:
                     protect_private_path(target)
                     stream.write(content)

@@ -10,7 +10,7 @@ from contextlib import suppress
 from datetime import timedelta
 from pathlib import Path
 
-from telegram_mcp.adapters.private_paths import protect_private_path
+from telegram_mcp.adapters.private_paths import PRIVATE_OPEN_FLAGS, protect_private_path
 from telegram_mcp.adapters.temporary_files import (
     StorageErrors,
     TemporaryEntry,
@@ -122,7 +122,7 @@ class ExtractionStore:
 
     @staticmethod
     def _write(part: Path, path: Path, data: bytes) -> None:
-        fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL | PRIVATE_OPEN_FLAGS, 0o600)
         with os.fdopen(fd, "wb") as stream:
             protect_private_path(part)
             stream.write(data)

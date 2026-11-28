@@ -18,7 +18,11 @@ from typing import BinaryIO
 import portalocker
 from platformdirs import user_cache_path
 
-from telegram_mcp.adapters.private_paths import prepare_private_directory, protect_private_path
+from telegram_mcp.adapters.private_paths import (
+    PRIVATE_OPEN_FLAGS,
+    prepare_private_directory,
+    protect_private_path,
+)
 from telegram_mcp.application.ports import Clock
 from telegram_mcp.domain.models import ToolError
 
@@ -83,7 +87,7 @@ class TemporaryFiles[T]:
             path = self.root / ".lock"
             if path.is_symlink() or path.is_junction():
                 raise OSError("Redirected lock")
-            fd = os.open(path, os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            fd = os.open(path, os.O_CREAT | os.O_RDWR | PRIVATE_OPEN_FLAGS, 0o600)
             stream = os.fdopen(fd, "r+b")
             portalocker.lock(stream, portalocker.LOCK_EX | portalocker.LOCK_NB)
             locked = True
@@ -132,7 +136,7 @@ class TemporaryFiles[T]:
         try:
             if entry.path.is_symlink() or entry.path.is_junction():
                 raise self.errors.redirected()
-            fd = os.open(entry.path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+            fd = os.open(entry.path, os.O_RDONLY | PRIVATE_OPEN_FLAGS)
             with os.fdopen(fd, "rb") as stream:
                 data = stream.read(limit + 1)
             if len(data) != entry.size or hashlib.sha256(data).hexdigest() != sha256:

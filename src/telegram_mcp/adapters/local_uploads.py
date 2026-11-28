@@ -36,11 +36,16 @@ def _is_private_upload(path: Path, private_paths: tuple[Path, ...]) -> bool:
     ancestors = (candidate.lstat() for candidate in (path, *path.parents))
     identities = {(info.st_dev, info.st_ino) for info in ancestors if info.st_ino}
     for private in private_paths:
-        if path.is_relative_to(private.resolve()):
+        if path.is_relative_to(private):
             return True
         try:
+            if path.is_relative_to(private.resolve()):
+                return True
+        except OSError:
+            pass
+        try:
             info = private.stat()
-        except FileNotFoundError:
+        except OSError:
             continue
         if info.st_ino and (info.st_dev, info.st_ino) in identities:
             return True

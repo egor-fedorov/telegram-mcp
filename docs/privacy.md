@@ -9,8 +9,10 @@ Your MCP client receives the results it requests, including selected chat metada
 | Configuration, Telegram session and HTTP token | Persist across restarts. Stop the server before removing them. To revoke account access, terminate the session in Telegram's Devices settings. |
 | Temporary downloads, extracted text and export resources | Normally expire after 15 minutes. Copies made by a client follow that client's retention policy. |
 | Permanent archives | Created on request under the configured archive directory. Remove unwanted copies and their metadata from that directory. |
-| Watches and change checkpoints | Watches persist until deleted. The local checkpoint CLI supports listing and cleanup. |
-| Registered files and outbound operations | Registered file bytes persist until removed. The local CLI can remove files or prune eligible payloads. Operation receipts and idempotency keys persist for recovery. |
+| Watches and change checkpoints | Watches persist until deleted. The local checkpoint CLI supports listing and cleanup. Both SQLite stores enable `secure_delete` and `auto_vacuum = FULL`. |
+| Registered files and outbound operations | Registered file bytes persist until removed. The local CLI can remove files or prune eligible payloads. Operation receipts and idempotency keys persist for recovery. The outbound SQLite store enables `secure_delete` and `auto_vacuum = FULL` so deleted files and pruned payloads are zeroed and reclaimed. |
+
+Optional PDF/DOCX text extraction runs in a disposable subprocess with an empty working directory, minimal environment, POSIX resource limits (`RLIMIT_AS` on Linux plus `RLIMIT_CPU`/`RLIMIT_FSIZE=0`/`RLIMIT_CORE=0`/`RLIMIT_NOFILE`), Linux Landlock filesystem/TCP/IPC confinement when supported by the kernel, and a memory/process-bounded Windows Job Object.
 
 See the [configuration guide](configuration.md), [monitoring and archives](usage.md) and [outbound maintenance commands](outbound.md#local-maintenance). Removing local files cannot recall data already delivered to a client or sent through Telegram.
 

@@ -310,5 +310,6 @@ def test_v1_migration_preserves_tokens_and_protects_latest_per_source(tmp_path):
         assert store.get(new.token, "auth", "changes").position == 5
         with pytest.raises(ToolError, match="CHECKPOINT_EXPIRED"):
             store.get("a" * 43, "auth", "changes")
+        assert store._db().execute("PRAGMA secure_delete").fetchone()[0] == 1
     finally:
         store.close()
