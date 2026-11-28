@@ -281,6 +281,39 @@ class OutboundStore:
 
         return await self._run(read)
 
+    async def previous_draft(self, account: str, chat: str) -> Draft | None:
+        def read(db: sqlite3.Connection) -> Draft | None:
+            row = db.execute(
+                "SELECT previous FROM drafts WHERE account=? AND chat=?", (account, chat)
+            ).fetchone()
+            return Draft.model_validate_json(row[0]) if row else None
+
+        return await self._run(read)
+
+    async def saved_drafts(self, *, chat_id: str | None = None) -> list[dict[str, object]]:
+        def read(db: sqlite3.Connection) -> list[dict[str, object]]:
+            if chat_id is None:
+                rows = db.execute(
+                    "SELECT account, chat, value, previous FROM drafts ORDER BY account, chat"
+                ).fetchall()
+            else:
+                rows = db.execute(
+                    "SELECT account, chat, value, previous FROM drafts WHERE chat=? "
+                    "ORDER BY account, chat",
+                    (chat_id,),
+                ).fetchall()
+            return [
+                {
+                    "account_id": account,
+                    "chat_id": chat,
+                    "current": Draft.model_validate_json(current).model_dump(mode="json"),
+                    "previous": Draft.model_validate_json(previous).model_dump(mode="json"),
+                }
+                for account, chat, current, previous in rows
+            ]
+
+        return await self._run(read)
+
     async def save_draft(self, account: str, draft: Draft, previous: Draft) -> None:
         await self._run(
             lambda db: db.execute(
@@ -289,39 +322,92 @@ class OutboundStore:
             )
         )
 
-    async def remove_file(self, file_id: str) -> None:
-        await self._run(lambda db: db.execute("DELETE FROM files WHERE id=?", (file_id,)))
-
-    async def journal(self) -> list[dict]:
-        def read(db: sqlite3.Connection) -> list[dict]:
-            return [
-                {
-                    "operation_id": op.operation_id,
-                    "kind": op.kind,
-                    "status": op.receipt.status,
-                    "chat_id": op.chat_id,
-                }
-                for row in db.execute("SELECT value FROM operations")
-                if (op := OutboundOperation.model_validate_json(row[0]))
-            ]
+    async def file_metadata(self, file_id: str) -> RegisteredFile | None:
+        def read(db: sqlite3.Connection) -> RegisteredFile | None:
+            row = db.execute("SELECT metadata FROM files WHERE id=?", (file_id,)).fetchone()
+            return RegisteredFile.model_validate_json(row[0]) if row else None
 
         return await self._run(read)
 
-    async def prune_payloads(self) -> int:
-        def write(db: sqlite3.Connection) -> int:
+    async def remove_file(self, file_id: str) -> bool:
+        return await self._run(
+            lambda db: db.execute("DELETE FROM files WHERE id=?", (file_id,)).rowcount > 0
+        )
+
+    async def journal(
+        self,
+        *,
+        chat_id: str | None = None,
+        kind: str | None = None,
+        status: str | None = None,
+        limit: int | None = None,
+    ) -> list[dict[str, object]]:
+        def read(db: sqlite3.Connection) -> list[dict[str, object]]:
+            clauses: list[str] = []
+            params: list[str | int] = []
+            if chat_id is not None:
+                clauses.append("chat_id=?")
+                params.append(chat_id)
+            if kind is not None:
+                clauses.append("kind=?")
+                params.append(kind)
+            if status is not None:
+                raw_states = ("pending", "unknown") if status == "unknown" else (status,)
+                clauses.append(f"status IN ({','.join('?' for _ in raw_states)})")
+                params.extend(raw_states)
+                clauses.append(
+                    "CASE WHEN status='pending' AND dispatched=1 THEN 'unknown' ELSE status END = ?"
+                )
+                params.append(status)
+            where = f"WHERE {' AND '.join(clauses)} " if clauses else ""
+            tail = "LIMIT ?" if limit is not None else ""
+            if limit is not None:
+                params.append(limit)
+            rows = db.execute(
+                f"SELECT id, kind, status, chat_id, dispatched, value FROM operations "
+                f"{where}ORDER BY rowid DESC {tail}",
+                params,
+            ).fetchall()
+            items: list[dict[str, object]] = []
+            for op_id, op_kind, op_status, op_chat, dispatched, raw in rows:
+                if op_kind is None or op_status is None or op_chat is None or dispatched is None:
+                    op = OutboundOperation.model_validate_json(raw)
+                    op_id, op_kind = op.operation_id, op.kind
+                    op_status, op_chat = op.receipt.status, op.chat_id
+                    dispatched = int(op.dispatched)
+                visible_status = "unknown" if op_status == "pending" and dispatched else op_status
+                items.append(
+                    {
+                        "operation_id": op_id,
+                        "kind": op_kind,
+                        "status": visible_status,
+                        "chat_id": op_chat,
+                    }
+                )
+            return items
+
+        return await self._run(read)
+
+    async def prune_payloads(self, *, apply: bool = True) -> int:
+        def work(db: sqlite3.Connection) -> int:
             count = 0
-            for row in db.execute("SELECT value FROM operations").fetchall():
-                op = OutboundOperation.model_validate_json(row[0])
+            rows = db.execute(
+                "SELECT value FROM operations "
+                "WHERE status IN ('sent', 'completed', 'failed') OR status IS NULL"
+            ).fetchall()
+            for (raw,) in rows:
+                op = OutboundOperation.model_validate_json(raw)
                 if op.payload and op.receipt.status in ("sent", "completed", "failed"):
-                    op.payload = {}
-                    db.execute(
-                        "UPDATE operations SET value=? WHERE id=?",
-                        (op.model_dump_json(), op.operation_id),
-                    )
+                    if apply:
+                        op.payload = {}
+                        db.execute(
+                            "UPDATE operations SET value=? WHERE id=?",
+                            (op.model_dump_json(), op.operation_id),
+                        )
                     count += 1
             return count
 
-        return await self._run(write)
+        return await self._run(work)
 
     async def close(self) -> None:
         async with self._lock:

@@ -80,7 +80,12 @@ class ToolCallGate:
             else:
                 self._release()
 
-    async def while_waiting[T](self, operation: Callable[[], Awaitable[T]]) -> T:
+    async def while_waiting[T](
+        self,
+        operation: Callable[[], Awaitable[T]],
+        *,
+        reacquire: Callable[[T], bool] | None = None,
+    ) -> T:
         """Release admission while a human decides, then reacquire before remote work."""
         task = asyncio.current_task()
         if task not in self._held:
@@ -89,12 +94,11 @@ class ToolCallGate:
             raise _busy()
         self._held.remove(task)
         self._release()
-        try:
-            return await operation()
-        finally:
-            if not self._closed and not task.cancelling():
-                await self._acquire()
-                self._held.add(task)
+        result = await operation()
+        if reacquire is None or reacquire(result):
+            await self._acquire()
+            self._held.add(task)
+        return result
 
     async def close(self) -> None:
         self._closed = True

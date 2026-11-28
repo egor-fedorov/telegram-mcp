@@ -409,3 +409,136 @@ async def test_callback_requires_private_bot_dialog(tmp_path, chat_type):
         with pytest.raises(ToolError, match="BUTTON_UNSUPPORTED"):
             await env.service.invoke_button("2:7", "opaque", "one", "key", approve)
         assert env.telegram.callback_calls == 0
+
+
+@pytest.mark.parametrize("code", ["SERVER_BUSY", "CATALOG_LOADING"])
+async def test_pre_dispatch_deferrable_errors_keep_key_pending_and_reusable(tmp_path, code):
+    async with outbound_fixture(tmp_path) as env:
+        calls = 0
+
+        async def confirm(description):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise ToolError(code, "Temporary load", 5)
+            return True
+
+        pending = await env.service.send_message("1", "Retry me", f"key-{code}", confirm=confirm)
+        assert pending.status == "pending" and pending.retry_at is not None
+        assert pending.error is not None and pending.error.code == code
+        assert not env.telegram.send_calls
+        stored = await env.store.operation("101", f"key-{code}")
+        assert stored is not None and not stored.dispatched
+
+        # Replaying before retry_at returns the pending receipt without re-running confirm.
+        assert await env.service.send_message("1", "Retry me", f"key-{code}", confirm=confirm) == (
+            pending
+        )
+        assert calls == 1
+
+        env.clock.now += timedelta(seconds=6)
+        sent = await env.service.send_message("1", "Retry me", f"key-{code}", confirm=confirm)
+        assert sent.status == "sent" and sent.operation_id == pending.operation_id
+        assert sent.error is None and sent.retry_at is None
+        assert len(env.telegram.send_calls) == 1
+
+
+async def test_permanent_failure_after_deferral_clears_stale_retry_at(tmp_path):
+    async with outbound_fixture(tmp_path) as env:
+        calls = 0
+
+        async def confirm(description):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise ToolError("SERVER_BUSY", "Busy", 5)
+            return False
+
+        pending = await env.service.send_message("1", "Body", "clear-retry", confirm=confirm)
+        assert pending.status == "pending" and pending.retry_at is not None
+        env.clock.now += timedelta(seconds=6)
+        failed = await env.service.send_message("1", "Body", "clear-retry", confirm=confirm)
+        assert failed.status == "failed" and failed.retry_at is None
+        assert failed.error is not None and failed.error.code == "CONFIRMATION_DECLINED"
+
+
+async def test_callback_pre_dispatch_server_busy_stays_pending_and_retries(tmp_path):
+    async with outbound_fixture(tmp_path) as env:
+        env.telegram.button_message = msg("2", 7).model_copy(
+            update={
+                "revision": "one",
+                "reply_markup": ReplyMarkup(
+                    type="inline",
+                    rows=[[MessageButton(button_id="opaque", type="callback", text="Details")]],
+                ),
+            }
+        )
+        calls = 0
+
+        async def confirm(description):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise ToolError("SERVER_BUSY", "Busy", 5)
+            return True
+
+        pending = await env.service.invoke_button("2:7", "opaque", "one", "cb-busy", confirm)
+        assert pending.status == "pending" and env.telegram.callback_calls == 0
+        completed = await env.service.invoke_button("2:7", "opaque", "one", "cb-busy", confirm)
+        assert completed.status == "completed" and completed.operation_id == pending.operation_id
+        assert env.telegram.callback_calls == 1
+
+
+async def test_get_status_deduplicates_cooldowns_and_reads_write_policy_once(tmp_path, monkeypatch):
+    async with outbound_fixture(tmp_path) as env:
+        now = env.clock.utc_now()
+        await env.store.set_cooldown("101", "account", now + timedelta(seconds=45))
+        await env.store.set_cooldown("101", "draft:1", now + timedelta(seconds=10))
+
+        async def runtime_status() -> dict[str, object]:
+            return {
+                "authorized": True,
+                "connected": True,
+                "cooldowns": [
+                    {"scope": "account", "retry_after_seconds": 30},
+                    {"scope": "send:1", "retry_after_seconds": 15},
+                ],
+            }
+
+        monkeypatch.setattr(env.backend, "status", runtime_status)
+        policy_reads = 0
+        original_policy = env.service._write_policy
+
+        def counting_policy():
+            nonlocal policy_reads
+            policy_reads += 1
+            return original_policy()
+
+        monkeypatch.setattr(env.service, "_write_policy", counting_policy)
+        status = await env.service.get_status()
+        assert status["cooldowns"] == [
+            {"scope": "account", "retry_after_seconds": 45},
+            {"scope": "draft:1", "retry_after_seconds": 10},
+            {"scope": "send:1", "retry_after_seconds": 15},
+        ]
+        assert policy_reads == 1
+
+
+async def test_draft_previous_preserves_user_draft_across_server_updates_and_cooldown(tmp_path):
+    async with outbound_fixture(tmp_path) as env:
+        env.telegram.drafts["1"] = Draft(
+            chat_id="1", text="Original user note", revision="user-1", exists=True
+        )
+        first = await env.service.update_draft("1", "Server v1", "user-1", confirm=approve)
+        second = await env.service.update_draft("1", "Server v2", first.revision)
+        assert second.owned and second.text == "Server v2"
+        saved_previous = await env.store.previous_draft("101", "1")
+        assert saved_previous is not None and saved_previous.text == "Original user note"
+
+        await env.store.set_cooldown("101", "draft:1", env.clock.utc_now() + timedelta(seconds=30))
+        with pytest.raises(ToolError, match="RATE_LIMITED"):
+            await env.service.update_draft("1", "Server v3", second.revision)
+        still_owned = await env.store.owned_draft("101", "1")
+        still_previous = await env.store.previous_draft("101", "1")
+        assert still_owned is not None and still_owned.text == "Server v2"
+        assert still_previous is not None and still_previous.text == "Original user note"

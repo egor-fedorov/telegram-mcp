@@ -127,10 +127,14 @@ class CatalogService:
             ),
         )
 
-    async def get_chat(self, chat_ref: str) -> dict[str, object]:
+    async def get_chat_with_model(self, chat_ref: str) -> tuple[Chat, dict[str, object]]:
         reject_service_chat_ref(chat_ref)
         access = await self.access.load(explicit=True)
         chat = await self.chats.resolve_chat(chat_ref, refresh=True)
         await access.allow_explicit(chat.id)
         chat = access.public.get(chat.id, chat)
-        return {"chat": chat.model_dump(mode="json"), **await self.chats.chat_details(chat)}
+        return chat, {"chat": chat.model_dump(mode="json"), **await self.chats.chat_details(chat)}
+
+    async def get_chat(self, chat_ref: str) -> dict[str, object]:
+        _, result = await self.get_chat_with_model(chat_ref=chat_ref)
+        return result

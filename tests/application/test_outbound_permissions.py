@@ -255,3 +255,31 @@ async def test_no_form_policy_does_not_enable_disabled_actions(tmp_path, kind):
             and not env.telegram.callback_calls
             and not env.telegram.drafts
         )
+
+
+async def test_get_chat_checks_send_permission_with_single_resolve_and_surfaces_transient_errors(
+    tmp_path, monkeypatch
+):
+    async with outbound_fixture(tmp_path) as env:
+        details = await env.service.get_chat("1")
+        assert details["server_can_send"] is True
+        assert env.backend.resolve_calls == [("1", True)]
+
+        env.backend.resolve_calls.clear()
+        env.backend.chats[0].is_forum = True
+        forum = await env.service.get_chat("1")
+        assert forum["server_can_send"] is False
+        assert env.backend.resolve_calls == [("1", True)]
+
+        env.backend.chats[0].is_forum = False
+        env.backend.resolve_calls.clear()
+
+        async def transient_require_read(_chat_id: str) -> None:
+            raise ToolError("CATALOG_LOADING", "Catalog still loading.", 2)
+
+        assert env.service._outbound is not None
+        monkeypatch.setattr(env.service._outbound, "require_read", transient_require_read)
+        with pytest.raises(ToolError, match="CATALOG_LOADING") as caught:
+            await env.service.get_chat("1")
+        assert caught.value.retry_after == 2
+        assert env.backend.resolve_calls == [("1", True)]

@@ -56,7 +56,7 @@ def confirmation(context: Context[None, Any], gate: ToolCallGate | None = None) 
                     "The client could not complete MCP form elicitation.",
                 ) from None
 
-        return await gate.while_waiting(wait) if gate is not None else await wait()
+        return await gate.while_waiting(wait, reacquire=bool) if gate is not None else await wait()
 
     return ask
 

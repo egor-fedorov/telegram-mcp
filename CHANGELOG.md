@@ -12,6 +12,10 @@ A version entry describes its target artifact. Verify publication on [PyPI](http
 - Keep `TELEGRAM_API_ID`, `TELEGRAM_API_HASH`, and `TELEGRAM_SESSION_PATH` environment overrides out of `config.toml` when running `telegram-mcp configure` or `telegram-mcp login`, and apply private file permissions/Windows ACLs and symlink checks when writing `config.toml`, `account.session`, and `mcp.token`.
 - Use an extended 120-second upload timeout for `send_file` transfers and complete file uploads before persisting the dispatch marker so upload failures or cancellations report a failed/pending status instead of `unknown`.
 - Reject non-ASCII digits, Unicode superscripts, out-of-range message IDs, and service-notification (`777000`) references before issuing any Telegram entity lookup.
+- Prevent `ToolCallGate.while_waiting` from masking confirmation errors or user refusals with `SERVER_BUSY` (and reject post-close resumption), and keep pre-dispatch `SERVER_BUSY` and `CATALOG_LOADING` deferrals in `pending` with `retry_at` instead of permanently burning `idempotency_key` values.
+- Deduplicate active cooldown scopes across runtime and journal state in `get_status` while reading the write policy once per status snapshot, and evaluate `server_can_send` in `get_chat` from the already-resolved chat without swallowing transient errors.
+- Fix local maintenance CLI previews and inspection: count prunable payloads on `operations prune-payloads`, fail `files remove` with `FILE_UNAVAILABLE` for unknown IDs while previewing file metadata, add optional filters and offline `unknown` status projection to `operations list`, enforce ASCII canonical `--chat-id` validation in `checkpoints`, and add `telegram-mcp drafts list [--chat-id=ID]` to inspect locally preserved pre-replacement user draft snapshots.
+- Format `connect` bridge tool errors with `exclude_none=True` and distinguish `SHARED_SERVER_TIMEOUT`, `SERVER_BUSY`, preserved `ToolError`s, and unexpected local exceptions from `SHARED_SERVER_UNAVAILABLE`.
 
 ## [0.9.0] - 2026-11-25
 

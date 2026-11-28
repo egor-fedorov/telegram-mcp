@@ -8,7 +8,7 @@ from telegram_mcp.adapters.config import load_settings
 from telegram_mcp.adapters.local_uploads import read_allowed_file
 from telegram_mcp.adapters.outbound_store import OutboundStore
 from telegram_mcp.domain.models import ToolError
-from telegram_mcp.domain.outbound import OutboundOperation, SendReceipt
+from telegram_mcp.domain.outbound import Draft, OutboundOperation, SendReceipt
 from tests.support.fakes import BASE
 
 
@@ -148,3 +148,66 @@ def test_upload_refuses_symlinks_in_any_component(tmp_path, redirect_parent):
         path.symlink_to(target / "cv")
     with pytest.raises(ToolError, match="FILE_ACCESS_DENIED"):
         read_allowed_file(path, (allowed,), 20)
+
+
+async def test_prune_payloads_preview_and_file_existence_checks(tmp_path):
+    store = OutboundStore(tmp_path / "account.session")
+    try:
+        assert await store.file_metadata("missing") is None
+        assert await store.remove_file("missing") is False
+        registered = await store.register("one", "cv.pdf", "application/pdf", b"CV", BASE)
+        assert (await store.file_metadata(registered.file_id)) == registered
+        assert await store.remove_file(registered.file_id) is True
+        assert await store.remove_file(registered.file_id) is False
+
+        for name, status, dispatched in (
+            ("sent-op", "sent", True),
+            ("failed-op", "failed", False),
+            ("pending-op", "pending", False),
+            ("unknown-op", "unknown", True),
+        ):
+            await store.create_operation(
+                OutboundOperation(
+                    operation_id=name,
+                    account_id="one",
+                    idempotency_key=name,
+                    kind="message",
+                    request_hash=f"hash-{name}",
+                    payload={"text": f"body-{name}"},
+                    chat_id="1",
+                    random_id=10,
+                    dispatched=dispatched,
+                    receipt=SendReceipt(operation_id=name, status=status, chat_id="1"),
+                )
+            )
+        assert await store.prune_payloads(apply=False) == 2
+        sent_before = await store.operation("one", "sent-op")
+        assert sent_before is not None and sent_before.payload == {"text": "body-sent-op"}
+        assert await store.prune_payloads(apply=True) == 2
+        for key, expected in (
+            ("sent-op", {}),
+            ("failed-op", {}),
+            ("pending-op", {"text": "body-pending-op"}),
+            ("unknown-op", {"text": "body-unknown-op"}),
+        ):
+            op = await store.operation("one", key)
+            assert op is not None and op.payload == expected
+        assert await store.prune_payloads(apply=False) == 0
+
+        await store.save_draft(
+            "one",
+            Draft(chat_id="1", text="Current", revision="cur", exists=True, owned=True),
+            Draft(chat_id="1", text="User backup", revision="prev", exists=True, owned=False),
+        )
+        await store.save_draft(
+            "one",
+            Draft(chat_id="2", text="Other", revision="cur2", exists=True, owned=True),
+            Draft(chat_id="2", text="Other prev", revision="prev2", exists=True, owned=False),
+        )
+        assert len(await store.saved_drafts()) == 2
+        filtered = await store.saved_drafts(chat_id="1")
+        assert len(filtered) == 1
+        previous = filtered[0]["previous"]
+        assert isinstance(previous, dict) and previous["text"] == "User backup"
+    finally:
+        await store.close()
