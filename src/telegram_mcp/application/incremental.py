@@ -3,7 +3,7 @@
 import asyncio
 import math
 from collections.abc import AsyncGenerator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Literal
@@ -24,13 +24,30 @@ from telegram_mcp.domain.models import Chat, Issue, ToolError
 from telegram_mcp.domain.references import reject_service_chat_ref
 
 
+async def run_store[T](operation: Callable[[], T]) -> T:
+    """Offload synchronous store I/O without letting cancelled commits race the next call."""
+    task = asyncio.create_task(asyncio.to_thread(operation))
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        while not task.done():
+            with suppress(asyncio.CancelledError):
+                await asyncio.shield(task)
+        with suppress(Exception):
+            task.result()
+        raise
+
+
 class BudgetExhausted(Exception):
     """A successful partial page can be continued without reporting a failure."""
 
 
 class ReadBudget:
     def __init__(
-        self, clock: Clock, limits: ExecutionLimits, before_call: Callable[[], None] = lambda: None
+        self,
+        clock: Clock,
+        limits: ExecutionLimits,
+        before_call: Callable[[], Awaitable[None] | None] = lambda: None,
     ):
         self.clock, self.limits = clock, limits
         self.deadline = clock.monotonic() + limits.page_deadline_seconds
@@ -41,7 +58,9 @@ class ReadBudget:
         remaining = self.deadline - self.clock.monotonic()
         if self.calls >= self.limits.rpc_pages_per_call or remaining <= 0:
             raise BudgetExhausted
-        self.before_call()
+        pending = self.before_call()
+        if pending is not None:
+            await pending
         if page:
             self.calls += 1
         try:
@@ -92,6 +111,9 @@ class IncrementalContext:
                 max(1, math.ceil((until - self.clock.utc_now()).total_seconds())),
             )
 
+    async def check_cooldown_async(self) -> None:
+        await asyncio.to_thread(self.check_cooldown)
+
     @asynccontextmanager
     async def request(self) -> AsyncGenerator[None]:
         if self._closed:
@@ -101,14 +123,13 @@ class IncrementalContext:
         try:
             if self._closed:
                 raise ToolError("SERVER_CLOSED", "The server has been closed.")
-            self.check_cooldown()
+            await self.check_cooldown_async()
             try:
                 yield
             except ToolError as exc:
                 if exc.code == "RATE_LIMITED" and exc.retry_after:
-                    self.checkpoints.defer(
-                        "session", self.clock.utc_now() + timedelta(seconds=exc.retry_after)
-                    )
+                    until = self.clock.utc_now() + timedelta(seconds=exc.retry_after)
+                    await run_store(lambda: self.checkpoints.defer("session", until))
                 raise
         finally:
             self._active -= 1
@@ -116,7 +137,7 @@ class IncrementalContext:
                 self._drained.set()
 
     def budget(self) -> ReadBudget:
-        return ReadBudget(self.clock, self.limits, self.check_cooldown)
+        return ReadBudget(self.clock, self.limits, self.check_cooldown_async)
 
     async def prepare(
         self,
@@ -144,7 +165,7 @@ class IncrementalContext:
         access = await self.access.load(explicit=True)
         binding = await self.backend.checkpoint_binding()
         if checkpoint is not None:
-            state = self.checkpoints.get(checkpoint, binding, kind)
+            state = await asyncio.to_thread(self.checkpoints.get, checkpoint, binding, kind)
             await access.allow_explicit(state.chat_id)
             chat = await self.chats.resolve_chat(state.chat_id, refresh=True)
         else:
@@ -166,13 +187,12 @@ class IncrementalContext:
         if export:
             await self.backend.check_export_source(chat_id)
 
-    def temporary_issue(self, error: ToolError, chat_id: str) -> Issue:
+    async def temporary_issue(self, error: ToolError, chat_id: str) -> Issue:
         if not error.retryable:
             raise error
         if error.code == "RATE_LIMITED" and error.retry_after:
-            self.checkpoints.defer(
-                "session", self.clock.utc_now() + timedelta(seconds=error.retry_after)
-            )
+            until = self.clock.utc_now() + timedelta(seconds=error.retry_after)
+            await run_store(lambda: self.checkpoints.defer("session", until))
         return error.issue(chat_id)
 
     async def publish(
@@ -205,10 +225,10 @@ class IncrementalContext:
                         source=archive_source,
                     )
             if receipt is not None:
-                self.checkpoints.confirm(receipt.token)
+                await run_store(lambda: self.checkpoints.confirm(receipt.token))
         except BaseException:
             if receipt is not None:
-                self.checkpoints.discard(receipt.token)
+                await run_store(lambda: self.checkpoints.discard(receipt.token))
             if result.export is not None:
                 if result.export.saved_file is not None:
                     await self.archive.discard(result.export.saved_file)
@@ -230,4 +250,4 @@ class IncrementalContext:
         try:
             await self.exports.close()
         finally:
-            self.checkpoints.close()
+            await run_store(self.checkpoints.close)

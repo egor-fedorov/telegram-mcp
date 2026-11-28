@@ -12,7 +12,7 @@ from telegram_mcp.adapters.private_paths import (
 )
 
 
-def open_private_database(path: Path) -> sqlite3.Connection:
+def open_private_database(path: Path, *, check_same_thread: bool = True) -> sqlite3.Connection:
     prepare_private_directory(path.parent)
     reject_redirected_database_files(path)
     # Windows text mode can remove a trailing CTRL+Z merely by opening the file.
@@ -20,4 +20,4 @@ def open_private_database(path: Path) -> sqlite3.Connection:
     fd = os.open(path, flags, 0o600)
     os.close(fd)
     protect_private_path(path)
-    return sqlite3.connect(path, timeout=1)
+    return sqlite3.connect(path, timeout=1, check_same_thread=check_same_thread)

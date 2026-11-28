@@ -43,6 +43,9 @@ class OutboundGateway:
     async def draft(self, chat_id: str) -> Draft:
         return await self.drafts.get(chat_id)
 
+    async def get_drafts(self, chat_ids: list[str]) -> dict[str, Draft | ToolError]:
+        return await self.drafts.get_many(chat_ids)
+
     async def save_draft(self, chat_id: str, text: str) -> None:
         await self.drafts.save(chat_id, text)
 

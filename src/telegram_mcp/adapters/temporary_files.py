@@ -36,6 +36,20 @@ def cache_root(kind: str, session_path: Path, root: Path | None) -> Path:
     return requested.parent.resolve() / requested.name
 
 
+async def finish_io[T](operation: Callable[[], T]) -> T:
+    """Run blocking storage I/O on a worker thread without leaking cancelled writes."""
+    task = asyncio.create_task(asyncio.to_thread(operation))
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        while not task.done():
+            with suppress(asyncio.CancelledError):
+                await asyncio.shield(task)
+        with suppress(Exception):
+            task.result()
+        raise
+
+
 @dataclass(frozen=True)
 class StorageErrors:
     io: Callable[[], ToolError]

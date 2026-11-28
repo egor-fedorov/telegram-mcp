@@ -313,3 +313,30 @@ def test_v1_migration_preserves_tokens_and_protects_latest_per_source(tmp_path):
         assert store._db().execute("PRAGMA secure_delete").fetchone()[0] == 1
     finally:
         store.close()
+
+
+async def test_checkpoint_store_thread_safety_and_cooldown_cache(tmp_path):
+    import asyncio
+
+    clock = FakeClock()
+    store = CheckpointStore(tmp_path / "session", clock, root=tmp_path / "state")
+    try:
+        receipts = await asyncio.gather(
+            *(asyncio.to_thread(store.put, state(i), "auth") for i in range(3, 8))
+        )
+        loaded = await asyncio.gather(
+            *(asyncio.to_thread(store.get, r.token, "auth", "changes") for r in receipts)
+        )
+        assert sorted(item.position for item in loaded) == [3, 4, 5, 6, 7]
+
+        until = clock.utc_now() + timedelta(seconds=60)
+        await asyncio.to_thread(store.defer, "session", until)
+        assert await asyncio.to_thread(store.retry_at, "session") == until
+        # Cached cooldown stays served from memory without requiring another SQLite query.
+        assert store._cooldowns.get("session") == until
+        clock.now += timedelta(seconds=61)
+        await asyncio.to_thread(store.put, state(6), "auth")
+        assert "session" not in store._cooldowns
+        assert await asyncio.to_thread(store.retry_at, "session") is None
+    finally:
+        await asyncio.to_thread(store.close)

@@ -25,7 +25,7 @@ from telegram_mcp.application.extraction_ports import DocumentParserPort, Extrac
 from telegram_mcp.application.files import FileService
 from telegram_mcp.application.global_search import GlobalSearchPager
 from telegram_mcp.application.history_export import HistoryExportService
-from telegram_mcp.application.incremental import IncrementalContext
+from telegram_mcp.application.incremental import IncrementalContext, run_store
 from telegram_mcp.application.message_actions import MessageActions
 from telegram_mcp.application.message_pager import MessagePager
 from telegram_mcp.application.messages import MessageReader
@@ -183,7 +183,7 @@ class Service:
                 outbound_backend, outbound_store, access, backend, write_policy, clock
             )
             self._files = FileService(self._outbound, self._attachments)
-            self._drafts = DraftService(self._outbound)
+            self._drafts = DraftService(self._outbound, cursors)
             self._journal = OperationJournal(self._outbound)
             self._actions = MessageActions(self._outbound, self._journal, backend)
             self._inspection = OutboundInspection(self._outbound, self._journal, backend, cursors)
@@ -373,7 +373,7 @@ class Service:
                 await self._incremental.close()
             finally:
                 try:
-                    self._watches.store.close()
+                    await run_store(self._watches.store.close)
                 finally:
                     try:
                         await self._archive.close()

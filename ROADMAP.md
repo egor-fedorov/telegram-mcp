@@ -20,8 +20,8 @@ The [0.8.1 validation record](docs/validation-0.8.1.md) covers the offline suite
 selected-source download and verified publication on PyPI, GitHub and the MCP Registry.
 
 After 0.8.1, selected-source link search adds URL buttons for callers that opt in
-and supply a bounded period in 0.9.0. Other follow-ups
-are repeat registration of identical files and batched draft retrieval.
+and supply a bounded period in 0.9.0. Repeat registration of identical files remains a
+future follow-up; batched draft retrieval is now implemented.
 
 Single-message edits and deletions are part of 0.9.0. The tools use
 local per-chat or folder rules, current Telegram rights, revision checks and the existing
@@ -61,6 +61,17 @@ directories, enables `secure_delete` and `auto_vacuum = FULL` in `OutboundStore`
 extraction worker with an empty `cwd`, minimal `env`, POSIX resource limits,
 best-effort Linux Landlock confinement, and a Windows Job Object, and expands
 `private_upload_paths` plus consistent `O_NOFOLLOW | O_BINARY` file opens.
+
+Performance, concurrency, and reliability work raises HTTP concurrency limits (`32`
+stateless / `64` stateful SSE), reuses `connect` confirmation sessions with safe lazy
+reconnection on the next request after daemon restarts (never replaying interrupted
+calls), moves `OutboundStore` to a persistent single-thread SQLite connection with
+`user_version` gating, `OUTBOUND_INCOMPATIBLE` validation mapping, and chunked
+`prune_payloads`, offloads `DownloadStore`, `ExportStore`, `CheckpointStore`, and
+`WatchStore` blocking I/O from the asyncio event loop (with in-memory session cooldown
+caching), and removes N+1 RPCs and unbounded lock retention across `FileService.list`,
+`DraftService.list` (20-peer batches, `WeakValueDictionary`, opaque `CursorStore`
+cursors), and `MessageActionGateway` (`GetConfigRequest` TTL cache).
 
 ## Milestones
 

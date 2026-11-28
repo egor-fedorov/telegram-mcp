@@ -8,7 +8,12 @@ from telegram_mcp.application.change_ports import (
     Observation,
 )
 from telegram_mcp.application.change_reader import read_forward
-from telegram_mcp.application.incremental import BudgetExhausted, IncrementalContext, ReadBudget
+from telegram_mcp.application.incremental import (
+    BudgetExhausted,
+    IncrementalContext,
+    ReadBudget,
+    run_store,
+)
 from telegram_mcp.domain.archiving import ArchiveSource
 from telegram_mcp.domain.changes import CheckpointState, ExportFormat, ExportHistoryResult
 from telegram_mcp.domain.exporting import ExportPart, omitted_summary, protected_record
@@ -59,15 +64,17 @@ class HistoryExportService:
             except BudgetExhausted:
                 pass
             except ToolError as exc:
-                result.issues.append(ctx.temporary_issue(exc, state.chat_id))
+                result.issues.append(await ctx.temporary_issue(exc, state.chat_id))
             if result.omitted_count:
                 result.issues.append(omitted_summary(result.omitted_count))
             result.complete = state.phase == "done"
             result.upper_message_id = state.upper_id
             receipt = None
             if not result.complete:
-                receipt = ctx.checkpoints.put(
-                    state, prepared.binding, retain=checkpoint, pending=True
+                receipt = await run_store(
+                    lambda: ctx.checkpoints.put(
+                        state, prepared.binding, retain=checkpoint, pending=True
+                    )
                 )
                 result.next_checkpoint, result.checkpoint_expires_at = (
                     receipt.token,

@@ -31,7 +31,7 @@ from telegram_mcp.application.ports import (
     TopicOffset,
 )
 from telegram_mcp.application.requests import MessageRead, SearchRead
-from telegram_mcp.domain.models import Chat, Folder, ForumTopic, Message, MessageRef
+from telegram_mcp.domain.models import Chat, Folder, ForumTopic, Message, MessageRef, ToolError
 
 
 class TelegramBackend:
@@ -148,6 +148,11 @@ class TelegramBackend:
 
     async def prepare_attachment(self, ref: MessageRef, kind: AttachmentKind) -> AttachmentSource:
         return await self.attachment_gateway.prepare_attachment(ref, kind)
+
+    async def prepare_attachments(
+        self, chat_id: str, items: list[tuple[MessageRef, AttachmentKind]]
+    ) -> dict[str, AttachmentSource | ToolError]:
+        return await self.attachment_gateway.prepare_attachments(chat_id, items)
 
     async def download_attachment(self, source: AttachmentSource, writer: AttachmentWriter) -> None:
         await self.attachment_gateway.download_attachment(source, writer)

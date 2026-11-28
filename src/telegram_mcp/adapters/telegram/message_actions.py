@@ -18,10 +18,30 @@ from telegram_mcp.domain.models import MessageRef, ToolError
 from telegram_mcp.domain.policy import SERVICE_NOTIFICATIONS_ID
 from telegram_mcp.domain.references import is_canonical_chat_id
 
+CONFIG_CACHE_TTL_SECONDS = 300.0
+
 
 class MessageActionGateway:
     def __init__(self, runtime: TelegramRuntime, chats: ChatGateway):
         self.runtime, self.chats = runtime, chats
+        self._config_key: tuple[int, int] | None = None
+        self._config_expires: float = 0.0
+        self._config_value: Any = None
+
+    async def _config(self, client: Any) -> Any:
+        key = (self.runtime.generation, self.runtime.auth_generation)
+        now = self.runtime.clock.monotonic()
+        if (
+            self._config_value is not None
+            and self._config_key == key
+            and now < self._config_expires
+        ):
+            return self._config_value
+        config = await self.runtime.call(client(functions.help.GetConfigRequest()))
+        self._config_key = key
+        self._config_expires = self.runtime.clock.monotonic() + CONFIG_CACHE_TTL_SECONDS
+        self._config_value = config
+        return config
 
     async def inspect(self, ref: MessageRef, account: str) -> ActionSnapshot:
         if not is_canonical_chat_id(ref.chat_id) or ref.chat_id == SERVICE_NOTIFICATIONS_ID:
@@ -61,7 +81,7 @@ class MessageActionGateway:
                 "AUTH_NOTIFICATION_FILTERED", "Authentication notices cannot be acted on."
             )
         target = target_class(raw, chat, account)
-        config = await self.runtime.call(client(functions.help.GetConfigRequest()))
+        config = await self._config(client)
         supported = native_actions(entity, raw, chat, target, config, now)
         peer = utils.get_input_peer(entity, allow_self=False)
 

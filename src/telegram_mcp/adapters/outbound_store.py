@@ -6,8 +6,12 @@ import mimetypes
 import secrets
 import sqlite3
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
+
+from pydantic import ValidationError
 
 from telegram_mcp.adapters.local_uploads import read_allowed_file
 from telegram_mcp.adapters.outbound_queries import index_values, prepare_indexes, query_operations
@@ -20,6 +24,8 @@ MAX_FILE = 20 * 1024 * 1024
 MAX_LIBRARY = 100 * 1024 * 1024
 MAX_FILES = 32
 MAX_OPERATIONS = 100_000
+OUTBOUND_SCHEMA_VERSION = 1
+PRUNE_BATCH_SIZE = 256
 
 
 class OutboundStore:
@@ -42,62 +48,93 @@ class OutboundStore:
             ),
         )
         self._lock = asyncio.Lock()
+        self._executor: ThreadPoolExecutor | None = None
+        self._connection: sqlite3.Connection | None = None
         self._closed = False
 
     def _open(self) -> sqlite3.Connection:
         db = open_private_database(self.path)
         try:
             db.execute("PRAGMA secure_delete = ON")
-            if db.execute("SELECT name FROM sqlite_master").fetchone() is None:
-                db.execute("PRAGMA auto_vacuum = FULL")
-            db.executescript("""
-                CREATE TABLE IF NOT EXISTS files (
-                    id TEXT PRIMARY KEY, account TEXT NOT NULL, metadata TEXT NOT NULL,
-                    data BLOB NOT NULL);
-                CREATE TABLE IF NOT EXISTS operations (
-                    id TEXT PRIMARY KEY, account TEXT NOT NULL, key TEXT NOT NULL,
-                    value TEXT NOT NULL, chat_id TEXT, kind TEXT, status TEXT, created_at REAL,
-                    dispatched INTEGER, UNIQUE(account, key));
-                CREATE TABLE IF NOT EXISTS drafts (
-                    account TEXT NOT NULL, chat TEXT NOT NULL, value TEXT NOT NULL,
-                    previous TEXT NOT NULL, PRIMARY KEY(account, chat));
-                CREATE TABLE IF NOT EXISTS cooldowns (
-                    account TEXT NOT NULL, scope TEXT NOT NULL, until TEXT NOT NULL,
-                    PRIMARY KEY(account, scope));
-            """)
-            prepare_indexes(db)
-            if db.execute("PRAGMA auto_vacuum").fetchone()[0] != 1:
-                db.execute("PRAGMA auto_vacuum = FULL")
-                db.execute("VACUUM")
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            if version not in (0, OUTBOUND_SCHEMA_VERSION):
+                raise ToolError("OUTBOUND_INCOMPATIBLE", "Unknown outbound storage version.")
+            if version == 0:
+                self._initialize_schema(db)
         except BaseException:
             db.close()
             raise
         return db
 
+    @staticmethod
+    def _initialize_schema(db: sqlite3.Connection) -> None:
+        if db.execute("SELECT name FROM sqlite_master").fetchone() is None:
+            db.execute("PRAGMA auto_vacuum = FULL")
+        db.executescript("""
+            CREATE TABLE IF NOT EXISTS files (
+                id TEXT PRIMARY KEY, account TEXT NOT NULL, metadata TEXT NOT NULL,
+                data BLOB NOT NULL);
+            CREATE TABLE IF NOT EXISTS operations (
+                id TEXT PRIMARY KEY, account TEXT NOT NULL, key TEXT NOT NULL,
+                value TEXT NOT NULL, chat_id TEXT, kind TEXT, status TEXT, created_at REAL,
+                dispatched INTEGER, UNIQUE(account, key));
+            CREATE TABLE IF NOT EXISTS drafts (
+                account TEXT NOT NULL, chat TEXT NOT NULL, value TEXT NOT NULL,
+                previous TEXT NOT NULL, PRIMARY KEY(account, chat));
+            CREATE TABLE IF NOT EXISTS cooldowns (
+                account TEXT NOT NULL, scope TEXT NOT NULL, until TEXT NOT NULL,
+                PRIMARY KEY(account, scope));
+        """)
+        prepare_indexes(db)
+        if db.execute("PRAGMA auto_vacuum").fetchone()[0] != 1:
+            db.execute("PRAGMA auto_vacuum = FULL")
+            db.execute("VACUUM")
+        db.execute(f"PRAGMA user_version = {OUTBOUND_SCHEMA_VERSION}")
+
+    def _ensure_connection(self) -> sqlite3.Connection:
+        if self._connection is None:
+            self._connection = self._open()
+        return self._connection
+
+    def _close_connection(self) -> None:
+        if self._connection is not None:
+            with suppress(sqlite3.Error, OSError):
+                self._connection.close()
+            self._connection = None
+
     async def _run[T](self, action: Callable[[sqlite3.Connection], T]) -> T:
         async with self._lock:
             if self._closed:
                 raise ToolError("OUTBOUND_STORAGE_UNAVAILABLE", "Outbound storage is closed.")
+            if self._executor is None:
+                self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="outbound-db")
 
             def work() -> T:
                 try:
-                    db = self._open()
-                    try:
-                        with db:
-                            return action(db)
-                    finally:
-                        db.close()
+                    db = self._ensure_connection()
+                    with db:
+                        return action(db)
+                except ValidationError:
+                    raise ToolError(
+                        "OUTBOUND_INCOMPATIBLE", "Unsupported or damaged outbound storage record."
+                    ) from None
                 except (sqlite3.Error, OSError):
+                    self._close_connection()
                     raise ToolError(
                         "OUTBOUND_STORAGE_UNAVAILABLE", "Cannot access private outbound storage."
                     ) from None
 
             # Shield and join cancellation: no background commit can race the next call.
-            task = asyncio.create_task(asyncio.to_thread(work))
+            loop = asyncio.get_running_loop()
+            task = asyncio.ensure_future(loop.run_in_executor(self._executor, work))
             try:
                 return await asyncio.shield(task)
             except asyncio.CancelledError:
-                await task
+                while not task.done():
+                    with suppress(asyncio.CancelledError):
+                        await asyncio.shield(task)
+                with suppress(Exception):
+                    task.result()
                 raise
 
     async def register(
@@ -287,6 +324,26 @@ class OutboundStore:
 
         return await self._run(read)
 
+    async def owned_drafts(self, account: str, chat_ids: list[str]) -> dict[str, Draft]:
+        if not chat_ids:
+            return {}
+        unique = list(dict.fromkeys(chat_ids))
+
+        def read(db: sqlite3.Connection) -> dict[str, Draft]:
+            result: dict[str, Draft] = {}
+            for start in range(0, len(unique), PRUNE_BATCH_SIZE):
+                chunk = unique[start : start + PRUNE_BATCH_SIZE]
+                placeholders = ",".join("?" for _ in chunk)
+                rows = db.execute(
+                    f"SELECT chat, value FROM drafts WHERE account=? AND chat IN ({placeholders})",
+                    (account, *chunk),
+                ).fetchall()
+                for chat, raw in rows:
+                    result[chat] = Draft.model_validate_json(raw)
+            return result
+
+        return await self._run(read)
+
     async def previous_draft(self, account: str, chat: str) -> Draft | None:
         def read(db: sqlite3.Connection) -> Draft | None:
             row = db.execute(
@@ -397,27 +454,46 @@ class OutboundStore:
     async def prune_payloads(self, *, apply: bool = True) -> int:
         def work(db: sqlite3.Connection) -> int:
             count = 0
-            rows = db.execute(
-                "SELECT value FROM operations "
-                "WHERE status IN ('sent', 'completed', 'failed') OR status IS NULL"
-            ).fetchall()
-            for (raw,) in rows:
-                op = OutboundOperation.model_validate_json(raw)
-                if op.payload and op.receipt.status in ("sent", "completed", "failed"):
-                    if apply:
-                        op.payload = {}
-                        db.execute(
-                            "UPDATE operations SET value=? WHERE id=?",
-                            (op.model_dump_json(), op.operation_id),
-                        )
-                    count += 1
-            return count
+            last_rowid = 0
+            while True:
+                rows = db.execute(
+                    "SELECT rowid, id, value FROM operations "
+                    "WHERE rowid > ? "
+                    "AND (status IN ('sent', 'completed', 'failed') OR status IS NULL) "
+                    "AND (CASE WHEN json_valid(value) "
+                    "THEN COALESCE(json_extract(value, '$.payload') != '{}', 1) ELSE 1 END) "
+                    "ORDER BY rowid LIMIT ?",
+                    (last_rowid, PRUNE_BATCH_SIZE),
+                ).fetchall()
+                if not rows:
+                    return count
+                last_rowid = rows[-1][0]
+                updates: list[tuple[str, str]] = []
+                for _, op_id, raw in rows:
+                    op = OutboundOperation.model_validate_json(raw)
+                    if op.payload and op.receipt.status in ("sent", "completed", "failed"):
+                        if apply:
+                            op.payload = {}
+                            updates.append((op.model_dump_json(), op_id))
+                        count += 1
+                if updates:
+                    db.executemany("UPDATE operations SET value=? WHERE id=?", updates)
 
         return await self._run(work)
 
     async def close(self) -> None:
         async with self._lock:
             self._closed = True
+            executor = self._executor
+            self._executor = None
+            if executor is not None:
+                loop = asyncio.get_running_loop()
+                try:
+                    await loop.run_in_executor(executor, self._close_connection)
+                finally:
+                    executor.shutdown(wait=True)
+            else:
+                self._close_connection()
 
     async def cooldowns(self, account: str, now: datetime) -> dict[str, datetime]:
         return await self._run(

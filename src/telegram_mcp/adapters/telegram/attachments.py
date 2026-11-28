@@ -117,6 +117,26 @@ def _source(ref: MessageRef, kind: AttachmentKind, message: types.Message) -> At
     )
 
 
+def _validate_message_source(ref: MessageRef, kind: AttachmentKind, raw: Any) -> AttachmentSource:
+    if (
+        not isinstance(raw, types.Message)
+        or raw.id != ref.message_id
+        or not isinstance(raw.peer_id, (types.PeerUser, types.PeerChat, types.PeerChannel))
+        or str(utils.get_peer_id(raw.peer_id)) != ref.chat_id
+    ):
+        raise _unavailable()
+    fragments = message_auth_fragments(
+        text=raw.message or "",
+        entities=normalize_entities(getattr(raw, "entities", None)),
+        web_page=normalize_web_page(getattr(raw, "media", None)),
+        reply_markup=normalize_markup(raw.reply_markup),
+        poll=normalize_poll(getattr(raw, "media", None)),
+    )
+    if authentication_notice_in(fragments):
+        raise ToolError("AUTH_NOTIFICATION_FILTERED", "Authentication notices are not available.")
+    return _source(ref, kind, raw)
+
+
 class AttachmentGateway:
     def __init__(self, runtime: TelegramRuntime):
         self.runtime = runtime
@@ -124,6 +144,14 @@ class AttachmentGateway:
     async def prepare_attachment(self, ref: MessageRef, kind: AttachmentKind) -> AttachmentSource:
         client = await self.runtime.ensure()
         return await self.runtime.call(self._prepare(client, ref, kind))
+
+    async def prepare_attachments(
+        self, chat_id: str, items: list[tuple[MessageRef, AttachmentKind]]
+    ) -> dict[str, AttachmentSource | ToolError]:
+        if not items:
+            return {}
+        client = await self.runtime.ensure()
+        return await self.runtime.call(self._prepare_many(client, chat_id, items))
 
     async def _prepare(
         self, client: Any, ref: MessageRef, kind: AttachmentKind
@@ -143,26 +171,37 @@ class AttachmentGateway:
             raise _unavailable() from None
         if not isinstance(rows, list) or len(rows) != 1:
             raise _unavailable()
-        raw = rows[0]
-        if (
-            not isinstance(raw, types.Message)
-            or raw.id != ref.message_id
-            or not isinstance(raw.peer_id, (types.PeerUser, types.PeerChat, types.PeerChannel))
-            or str(utils.get_peer_id(raw.peer_id)) != ref.chat_id
-        ):
-            raise _unavailable()
-        fragments = message_auth_fragments(
-            text=raw.message or "",
-            entities=normalize_entities(getattr(raw, "entities", None)),
-            web_page=normalize_web_page(getattr(raw, "media", None)),
-            reply_markup=normalize_markup(raw.reply_markup),
-            poll=normalize_poll(getattr(raw, "media", None)),
-        )
-        if authentication_notice_in(fragments):
-            raise ToolError(
-                "AUTH_NOTIFICATION_FILTERED", "Authentication notices are not available."
-            )
-        return _source(ref, kind, raw)
+        return _validate_message_source(ref, kind, rows[0])
+
+    async def _prepare_many(
+        self, client: Any, chat_id: str, items: list[tuple[MessageRef, AttachmentKind]]
+    ) -> dict[str, AttachmentSource | ToolError]:
+        keys = [f"{ref.key}:{kind}" for ref, kind in items]
+        try:
+            entity = await client.get_entity(int(chat_id))
+            if (
+                not isinstance(entity, (types.User, types.Chat, types.Channel))
+                or str(utils.get_peer_id(entity)) != chat_id
+            ):
+                return {key: _unavailable() for key in keys}
+            if getattr(entity, "noforwards", False):
+                return {key: _protected() for key in keys}
+            unique_ids = list(dict.fromkeys(ref.message_id for ref, _ in items))
+            rows = await client.get_messages(entity, ids=unique_ids)
+        except (errors.MessageIdInvalidError, errors.ChannelPrivateError):
+            return {key: _unavailable() for key in keys}
+        by_id: dict[int, Any] = {}
+        if isinstance(rows, list):
+            for raw in rows:
+                if isinstance(raw, types.Message):
+                    by_id[raw.id] = raw
+        results: dict[str, AttachmentSource | ToolError] = {}
+        for (ref, kind), key in zip(items, keys, strict=True):
+            try:
+                results[key] = _validate_message_source(ref, kind, by_id.get(ref.message_id))
+            except ToolError as exc:
+                results[key] = exc
+        return results
 
     async def download_attachment(self, source: AttachmentSource, writer: AttachmentWriter) -> None:
         client = await self.runtime.ensure()
