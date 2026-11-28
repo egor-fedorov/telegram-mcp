@@ -4,10 +4,12 @@ import asyncio
 import importlib.util
 import json
 import os
+import subprocess
 import sys
 import tempfile
 from contextlib import suppress
 from pathlib import Path
+from typing import Any
 
 from pydantic import ValidationError
 
@@ -75,17 +77,22 @@ class DocumentParser:
             protect_private_path(Path(workdir.name), directory=True)
         except OSError:
             raise ToolError("EXTRACTION_FAILED", "Cannot prepare the document worker.") from None
+        spawn_kwargs: dict[str, Any] = {
+            "stdin": asyncio.subprocess.PIPE,
+            "stdout": asyncio.subprocess.PIPE,
+            "stderr": asyncio.subprocess.DEVNULL,
+            "cwd": workdir.name,
+            "env": env,
+        }
+        if sys.platform == "win32":
+            spawn_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         creation = asyncio.create_task(
             asyncio.create_subprocess_exec(
                 sys.executable,
                 "-I",
                 "-m",
                 "telegram_mcp.adapters.extraction.worker",
-                stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL,
-                cwd=workdir.name,
-                env=env,
+                **spawn_kwargs,
             )
         )
         try:

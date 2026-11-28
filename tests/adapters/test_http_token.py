@@ -78,7 +78,8 @@ def test_http_token_creates_private_parents_and_rejects_symlink_parent(tmp_path:
     token = load_token(nested, create=True)
     assert len(token) == 43
     if sys.platform == "win32":
-        assert_windows_token_acl(nested.parent)
+        assert_windows_token_acl(nested.parent, directory=True)
+        assert_windows_token_acl(nested.parent.parent, directory=True)
     else:
         assert stat.S_IMODE(nested.parent.stat().st_mode) == 0o700
         assert stat.S_IMODE(nested.parent.parent.stat().st_mode) == 0o700

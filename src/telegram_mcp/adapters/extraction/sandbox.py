@@ -156,7 +156,7 @@ def apply_worker_sandbox(*, allowed_read_dirs: tuple[Path, ...] = ()) -> bool:
     return True
 
 
-def attach_windows_job(pid: int, *, memory_limit: int) -> object | None:
+def attach_windows_job(pid: int, *, memory_limit: int, max_processes: int = 2) -> object | None:
     """Attach a Windows worker process to a memory- and process-bounded Job Object."""
     if sys.platform != "win32":
         return None
@@ -169,11 +169,15 @@ def attach_windows_job(pid: int, *, memory_limit: int) -> object | None:
         info = win32job.QueryInformationJobObject(job, win32job.JobObjectExtendedLimitInformation)
         info["BasicLimitInformation"]["LimitFlags"] |= (
             win32job.JOB_OBJECT_LIMIT_PROCESS_MEMORY
+            | win32job.JOB_OBJECT_LIMIT_JOB_MEMORY
             | win32job.JOB_OBJECT_LIMIT_ACTIVE_PROCESS
             | win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
         )
-        info["BasicLimitInformation"]["ActiveProcessLimit"] = 1
+        # Windows venv shims (.venv\Scripts\python.exe) spawn the base python.exe,
+        # requiring two active process slots (launcher + interpreter).
+        info["BasicLimitInformation"]["ActiveProcessLimit"] = max_processes
         info["ProcessMemoryLimit"] = memory_limit
+        info["JobMemoryLimit"] = memory_limit
         win32job.SetInformationJobObject(job, win32job.JobObjectExtendedLimitInformation, info)
         process_handle = win32api.OpenProcess(
             win32con.PROCESS_SET_QUOTA | win32con.PROCESS_TERMINATE, False, pid

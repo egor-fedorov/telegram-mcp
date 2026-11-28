@@ -129,3 +129,62 @@ def test_landlock_is_noop_on_non_linux(monkeypatch):
     monkeypatch.setattr(sandbox, "sys", SimpleNamespace(platform="darwin"))
     assert sandbox.apply_worker_sandbox() is False
     assert sandbox.attach_windows_job(1234, memory_limit=1024) is None
+
+
+def test_windows_job_configures_memory_and_two_process_slots_for_venv_launcher(monkeypatch):
+    recorded: dict[str, object] = {}
+
+    class FakeWin32Job:
+        JobObjectExtendedLimitInformation = 9
+        JOB_OBJECT_LIMIT_PROCESS_MEMORY = 0x100
+        JOB_OBJECT_LIMIT_JOB_MEMORY = 0x200
+        JOB_OBJECT_LIMIT_ACTIVE_PROCESS = 0x8
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
+
+        @staticmethod
+        def CreateJobObject(_attrs, _name):
+            return "job-handle"
+
+        @staticmethod
+        def QueryInformationJobObject(_job, _kind):
+            return {
+                "BasicLimitInformation": {"LimitFlags": 0, "ActiveProcessLimit": 0},
+                "ProcessMemoryLimit": 0,
+                "JobMemoryLimit": 0,
+            }
+
+        @staticmethod
+        def SetInformationJobObject(job, _kind, info):
+            recorded["job"] = job
+            recorded["info"] = info
+
+        @staticmethod
+        def AssignProcessToJobObject(job, handle):
+            recorded["assigned"] = (job, handle)
+
+    class FakeWin32Api:
+        closed: list[object] = []
+
+        @staticmethod
+        def OpenProcess(_access, _inherit, pid):
+            return f"proc-{pid}"
+
+        @classmethod
+        def CloseHandle(cls, handle):
+            cls.closed.append(handle)
+
+    fake_win32con = SimpleNamespace(PROCESS_SET_QUOTA=0x100, PROCESS_TERMINATE=0x1)
+    monkeypatch.setattr(sandbox, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setitem(sys.modules, "win32job", FakeWin32Job)
+    monkeypatch.setitem(sys.modules, "win32api", FakeWin32Api)
+    monkeypatch.setitem(sys.modules, "win32con", fake_win32con)
+    job = sandbox.attach_windows_job(42, memory_limit=1024**3)
+    assert job == "job-handle"
+    info = recorded["info"]
+    assert isinstance(info, dict)
+    assert info["BasicLimitInformation"]["ActiveProcessLimit"] == 2
+    assert info["ProcessMemoryLimit"] == 1024**3
+    assert info["JobMemoryLimit"] == 1024**3
+    assert recorded["assigned"] == ("job-handle", "proc-42")
+    sandbox.close_windows_job(job)
+    assert FakeWin32Api.closed == ["proc-42", "job-handle"]
