@@ -98,10 +98,11 @@ class DraftService:
                 raise ToolError(
                     "CONFIRMATION_REQUIRED", "Confirmation policy changed before saving."
                 )
+            await self.context.check_cooldown(account, f"draft:{chat.id}")
+            previous = await self._previous_snapshot(account, latest)
             # Retain the previous snapshot before dispatch, but do not claim ownership yet.
-            await self.context.store.save_draft(account, latest, latest)
+            await self.context.store.save_draft(account, latest, previous)
             try:
-                await self.context.check_cooldown(account, f"draft:{chat.id}")
                 await self.context.backend.save_draft(chat.id, text)
             except ToolError as exc:
                 if exc.code == "RATE_LIMITED" and exc.retry_after:
@@ -118,8 +119,16 @@ class DraftService:
                     "The observed draft differs from the requested draft. Read it again.",
                 )
             observed.owned = True
-            await self.context.store.save_draft(account, observed, latest)
+            await self.context.store.save_draft(account, observed, previous)
             return observed
+
+    async def _previous_snapshot(self, account: str, latest: Draft) -> Draft:
+        if not latest.owned:
+            return latest
+        stored = await self.context.store.previous_draft(account, latest.chat_id)
+        if stored is not None and stored.exists and not stored.owned:
+            return stored
+        return latest
 
     @staticmethod
     def _check(current: Draft, revision: str | None) -> None:

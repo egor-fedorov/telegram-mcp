@@ -3,6 +3,7 @@
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 
+import anyio
 import httpx2
 from mcp.client import Client
 from mcp.client.session import ElicitationFnT
@@ -39,6 +40,90 @@ def unavailable() -> ToolError:
         "Cannot connect to the shared Telegram server. Start 'serve --transport http' "
         "and use the same http_port and http_token_path for connect. If it is already running, "
         "check that both commands use the same token file.",
+    )
+
+
+def timed_out() -> ToolError:
+    return ToolError(
+        "SHARED_SERVER_TIMEOUT",
+        "The shared Telegram server did not respond in time. Retry or check the running server.",
+    )
+
+
+def server_busy() -> ToolError:
+    return ToolError(
+        "SERVER_BUSY",
+        "The shared Telegram server is overloaded. Retry shortly.",
+        5,
+    )
+
+
+def _classify_group(
+    group: BaseExceptionGroup[BaseException], *, include_mcp_errors: bool
+) -> ToolError | None:
+    items: list[ToolError] = []
+    for sub in group.exceptions:
+        classified = _classify_transport_error(sub, include_mcp_errors=include_mcp_errors)
+        if classified is None:
+            return None
+        items.append(classified)
+    if not items:
+        return None
+    for code in ("HTTP_TOKEN_ERROR", "SHARED_SERVER_TIMEOUT", "SERVER_BUSY"):
+        for item in items:
+            if item.code == code:
+                return item
+    return items[0]
+
+
+def _classify_transport_error(
+    exc: BaseException, *, include_mcp_errors: bool = False
+) -> ToolError | None:
+    if isinstance(exc, ToolError):
+        return exc
+    if isinstance(exc, BaseExceptionGroup):
+        return _classify_group(exc, include_mcp_errors=include_mcp_errors)
+    if isinstance(exc, (TimeoutError, httpx2.TimeoutException)):
+        return timed_out()
+    if isinstance(exc, httpx2.HTTPStatusError) and exc.response.status_code == 503:
+        return server_busy()
+    if isinstance(
+        exc,
+        (
+            httpx2.HTTPError,
+            OSError,
+            anyio.BrokenResourceError,
+            anyio.ClosedResourceError,
+            anyio.EndOfStream,
+        ),
+    ):
+        return unavailable()
+    if include_mcp_errors and isinstance(exc, MCPError):
+        return unavailable()
+    return None
+
+
+def _bridge_mcp_error(exc: Exception) -> MCPError:
+    classified = _classify_transport_error(exc)
+    if classified is None:
+        raise exc
+    issue = classified.issue()
+    return MCPError(
+        INTERNAL_ERROR,
+        issue.model_dump_json(exclude_none=True),
+        data=issue.model_dump(mode="json", exclude_none=True),
+    )
+
+
+def _bridge_tool_error(exc: Exception) -> CallToolResult:
+    classified = _classify_transport_error(exc)
+    if classified is None:
+        raise exc
+    return CallToolResult(
+        content=[
+            TextContent(type="text", text=classified.issue().model_dump_json(exclude_none=True))
+        ],
+        is_error=True,
     )
 
 
@@ -113,13 +198,8 @@ def create_bridge(
             return await call()
         except MCPError:
             raise
-        except Exception:
-            issue = unavailable().issue()
-            raise MCPError(
-                INTERNAL_ERROR,
-                issue.model_dump_json(exclude_none=True),
-                data=issue.model_dump(mode="json", exclude_none=True),
-            ) from None
+        except Exception as exc:
+            raise _bridge_mcp_error(exc) from None
 
     async def list_tools(_context, params: PaginatedRequestParams | None):
         result = await forward(
@@ -152,11 +232,8 @@ def create_bridge(
             return result
         except MCPError:
             raise
-        except Exception:
-            return CallToolResult(
-                content=[TextContent(type="text", text=unavailable().issue().model_dump_json())],
-                is_error=True,
-            )
+        except Exception as exc:
+            return _bridge_tool_error(exc)
 
     async def list_prompts(_context, params: PaginatedRequestParams | None):
         return await forward(
@@ -215,8 +292,11 @@ async def shared_client(
                 yield upstream
     except ToolError:
         raise
-    except Exception:
-        raise unavailable() from None
+    except Exception as exc:
+        classified = _classify_transport_error(exc, include_mcp_errors=True)
+        if classified is not None:
+            raise classified from None
+        raise
 
 
 async def connect(settings: Settings) -> None:

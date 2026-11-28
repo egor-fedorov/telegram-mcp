@@ -2,7 +2,6 @@
 
 import argparse
 import json
-import re
 
 from telegram_mcp.adapters.checkpoints import CheckpointStore
 from telegram_mcp.adapters.clock import SystemClock
@@ -10,6 +9,7 @@ from telegram_mcp.adapters.config import Settings
 from telegram_mcp.adapters.private_paths import prepare_private_directory
 from telegram_mcp.adapters.session import SessionLease
 from telegram_mcp.domain.models import ToolError
+from telegram_mcp.domain.references import is_canonical_chat_id
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -18,7 +18,10 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         nargs="?",
         choices=["status", "prune", "list", "remove", "prune-payloads"],
     )
-    parser.add_argument("--chat-id", help="Limit checkpoint cleanup to one canonical chat ID")
+    parser.add_argument(
+        "--chat-id",
+        help="Limit checkpoint cleanup, operations list, or drafts list to one canonical chat ID",
+    )
     parser.add_argument(
         "--all", action="store_true", help="Explicitly select all checkpoint sources"
     )
@@ -50,7 +53,7 @@ def validate_arguments(parser: argparse.ArgumentParser, args: argparse.Namespace
 
 
 def run(settings: Settings, args: argparse.Namespace) -> None:
-    if args.chat_id is not None and not re.fullmatch(r"-?[1-9]\d*", args.chat_id):
+    if args.chat_id is not None and not is_canonical_chat_id(args.chat_id):
         raise ToolError("INVALID_ARGUMENT", "--chat-id: use a canonical numeric chat ID.")
     prepare_private_directory(settings.session_path.parent)
     lease = SessionLease(settings.session_path)

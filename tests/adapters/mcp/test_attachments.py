@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 from typing import cast
 
+import httpx2
 import pytest
 from mcp.client import Client
 from mcp.shared.exceptions import MCPError
@@ -12,6 +13,7 @@ from mcp_types import (
     INTERNAL_ERROR,
     INVALID_PARAMS,
     ServerCapabilities,
+    TextContent,
 )
 
 from telegram_mcp.adapters.bridge import create_bridge, shared_client
@@ -157,3 +159,63 @@ async def test_bridge_reports_safe_resource_connection_errors(operation: str) ->
         assert caught.value.code == INTERNAL_ERROR
         assert caught.value.data["code"] == "SHARED_SERVER_UNAVAILABLE"
         assert "private upstream details" not in caught.value.message
+
+
+@pytest.mark.parametrize(
+    ("raised", "expected_code", "expected_retry"),
+    [
+        (OSError("private details"), "SHARED_SERVER_UNAVAILABLE", None),
+        (TimeoutError("slow"), "SHARED_SERVER_TIMEOUT", None),
+        (httpx2.ReadTimeout("slow"), "SHARED_SERVER_TIMEOUT", None),
+        (
+            httpx2.HTTPStatusError(
+                "overloaded",
+                request=httpx2.Request("POST", "http://127.0.0.1/mcp"),
+                response=httpx2.Response(503),
+            ),
+            "SERVER_BUSY",
+            5,
+        ),
+        (ToolError("HTTP_TOKEN_ERROR", "Malformed token file."), "HTTP_TOKEN_ERROR", None),
+        (
+            ExceptionGroup("transport", [OSError("closed"), httpx2.ReadTimeout("slow")]),
+            "SHARED_SERVER_TIMEOUT",
+            None,
+        ),
+    ],
+)
+async def test_bridge_call_tool_classifies_errors_and_omits_null_fields(
+    raised: Exception, expected_code: str, expected_retry: int | None
+) -> None:
+    class FailingClient:
+        server_info = None
+        instructions = None
+        server_capabilities = ServerCapabilities()
+
+        async def call_tool(self, _name, _arguments, *, meta=None):
+            raise raised
+
+    async with Client(create_bridge(cast(Client, FailingClient())), cache=None) as client:
+        result = await client.call_tool("list_folders", {})
+    assert result.is_error is True
+    assert isinstance(result.content[0], TextContent)
+    payload = json.loads(result.content[0].text)
+    assert payload["code"] == expected_code
+    assert payload.get("retry_after_seconds") == expected_retry
+    assert all(value is not None for value in payload.values())
+    assert "private details" not in result.content[0].text
+
+
+async def test_bridge_does_not_mask_unexpected_programming_errors_as_unavailable() -> None:
+    class BuggyClient:
+        server_info = None
+        instructions = None
+        server_capabilities = ServerCapabilities()
+
+        async def call_tool(self, _name, _arguments, *, meta=None):
+            raise KeyError("unexpected internal bug")
+
+    async with Client(create_bridge(cast(Client, BuggyClient())), cache=None) as client:
+        with pytest.raises(MCPError) as caught:
+            await client.call_tool("list_folders", {})
+    assert "SHARED_SERVER_UNAVAILABLE" not in caught.value.message

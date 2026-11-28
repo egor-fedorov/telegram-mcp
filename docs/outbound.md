@@ -266,16 +266,22 @@ make no Telegram requests:
 telegram-mcp files list
 telegram-mcp files remove --file-id=FILE_ID
 telegram-mcp files remove --file-id=FILE_ID --apply
-telegram-mcp operations list
+telegram-mcp operations list [--chat-id=CHAT_ID] [--kind=KIND] [--status=STATUS] [--limit=N]
+telegram-mcp operations prune-payloads
 telegram-mcp operations prune-payloads --apply
+telegram-mcp drafts list [--chat-id=CHAT_ID]
 ```
 
 Use `--file-id=VALUE`, including the equals sign: opaque IDs can start with `-`, which
 the argument parser would otherwise interpret as another option.
 
-Removal without `--apply` is a preview. Removing a file may prevent continuation of an
-uncertain file send; retain files while operations need them. Payload cleanup preserves
-all deduplication records and does not remove pending/unknown operation payloads.
+Removal and payload cleanup without `--apply` are previews showing the matched file or
+number of prunable records. `files remove` fails with `FILE_UNAVAILABLE` if the ID does
+not exist. Removing a file may prevent continuation of an uncertain file send; retain
+files while operations need them. Payload cleanup preserves all deduplication records and
+does not remove pending/unknown operation payloads. `drafts list` prints locally saved
+current and pre-replacement draft snapshots (including the last overwritten user draft)
+for offline inspection and recovery.
 
 ## Validation before release
 

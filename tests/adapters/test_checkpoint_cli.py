@@ -55,3 +55,10 @@ def test_checkpoint_cleanup_refuses_an_active_server(monkeypatch, tmp_path, caps
         assert not list(tmp_path.rglob("checkpoints.sqlite3"))
     finally:
         lease.close()
+
+
+def test_checkpoint_cli_rejects_non_ascii_chat_id(monkeypatch, tmp_path, capsys):
+    with pytest.raises(SystemExit) as error:
+        invoke(monkeypatch, tmp_path, ["checkpoints", "prune", "--chat-id=١٢٣"])
+    assert error.value.code == 1
+    assert "INVALID_ARGUMENT" in capsys.readouterr().err

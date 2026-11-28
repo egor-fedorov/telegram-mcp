@@ -154,3 +154,72 @@ async def test_gate_shutdown_cancels_active_calls_and_rejects_waiters():
     with pytest.raises(ToolError, match="SERVER_CLOSED"):
         await gate.run(queued)
     assert not ran
+
+
+async def test_while_waiting_preserves_errors_and_declines_when_queue_is_full() -> None:
+    gate = ToolCallGate(capacity=1, max_waiters=1, timeout_seconds=0.05)
+    waiting_started = asyncio.Event()
+    finish_waiting = asyncio.Event()
+    holder_entered = asyncio.Event()
+    release_holder = asyncio.Event()
+
+    async def fail_during_wait() -> bool:
+        waiting_started.set()
+        await finish_waiting.wait()
+        raise ToolError("CONFIRMATION_EXPIRED", "Confirmation expired.")
+
+    async def decline_during_wait() -> bool:
+        waiting_started.set()
+        await finish_waiting.wait()
+        return False
+
+    async def active() -> None:
+        holder_entered.set()
+        await release_holder.wait()
+
+    async def queued() -> str:
+        return "ok"
+
+    for mode in ("error", "decline"):
+        waiting_started.clear()
+        finish_waiting.clear()
+        holder_entered.clear()
+        release_holder.clear()
+
+        op = fail_during_wait if mode == "error" else decline_during_wait
+        task = asyncio.create_task(gate.run(lambda op=op: gate.while_waiting(op, reacquire=bool)))
+        await waiting_started.wait()
+        holder = asyncio.create_task(gate.run(active))
+        await holder_entered.wait()
+        waiter = asyncio.create_task(gate.run(queued))
+        await asyncio.sleep(0)
+        finish_waiting.set()
+        if mode == "error":
+            with pytest.raises(ToolError, match="CONFIRMATION_EXPIRED"):
+                await task
+        else:
+            assert await task is False
+        release_holder.set()
+        await holder
+        assert await waiter == "ok"
+    assert await gate.run(queued) == "ok"
+    await gate.close()
+
+
+async def test_while_waiting_rejects_resumption_after_close() -> None:
+    gate = ToolCallGate(capacity=1)
+    entered = asyncio.Event()
+
+    async def swallow_cancel() -> bool:
+        entered.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            return True
+        return True
+
+    task = asyncio.create_task(gate.run(lambda: gate.while_waiting(swallow_cancel, reacquire=bool)))
+    await entered.wait()
+    await gate.close()
+    with pytest.raises(ToolError, match="SERVER_CLOSED"):
+        await task

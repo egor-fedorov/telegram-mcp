@@ -207,6 +207,7 @@ def parse_arguments() -> argparse.Namespace:
             "checkpoints",
             "files",
             "operations",
+            "drafts",
         ],
     )
     parser.add_argument(
@@ -216,14 +217,13 @@ def parse_arguments() -> argparse.Namespace:
         "--qr", action="store_true", help="Use a terminal QR code for interactive login"
     )
     checkpoint_cli.add_arguments(parser)
-    parser.add_argument("--file-id", help="Registered file to remove with files remove")
+    outbound_cli.add_arguments(parser)
     args = parser.parse_args()
-    if args.command in ("files", "operations"):
+    if args.command in ("files", "operations", "drafts"):
         outbound_cli.validate_arguments(parser, args)
     else:
         checkpoint_cli.validate_arguments(parser, args)
-        if args.file_id is not None:
-            parser.error("--file-id requires files remove")
+        outbound_cli.reject_options(parser, args)
     if args.transport is not None and args.command != "serve":
         parser.error("--transport is supported only with serve")
     if args.qr and args.command != "login":
@@ -237,7 +237,7 @@ def main(dependencies: CliDependencies) -> None:
     try:
         path = (args.config or config_path()).expanduser()
         settings = load_settings(path)
-        if args.command in ("files", "operations"):
+        if args.command in ("files", "operations", "drafts"):
             outbound_cli.run(settings, args)
         elif args.command == "checkpoints":
             checkpoint_cli.run(settings, args)

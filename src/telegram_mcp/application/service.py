@@ -98,6 +98,27 @@ from telegram_mcp.domain.watches import (
     WatchList,
 )
 
+_WRITE_DENIAL_CODES = frozenset(
+    {"WRITES_DISABLED", "WRITE_ACCESS_DENIED", "ACCESS_DENIED", "WRITE_UNSUPPORTED"}
+)
+
+
+def _merge_cooldowns(*groups: object) -> list[dict[str, object]]:
+    merged: dict[str, int] = {}
+    for group in groups:
+        if not isinstance(group, list):
+            continue
+        for entry in group:
+            if not isinstance(entry, dict):
+                continue
+            scope = entry.get("scope")
+            retry = entry.get("retry_after_seconds")
+            if isinstance(scope, str) and type(retry) is int and retry > 0:
+                merged[scope] = max(merged.get(scope, 0), retry)
+    return [
+        {"scope": scope, "retry_after_seconds": retry} for scope, retry in sorted(merged.items())
+    ]
+
 
 class Service:
     def __init__(
@@ -440,29 +461,29 @@ class Service:
         policy = self._policies.current()
         writes = self._write_policy()
         extraction_available = self._extractions.parser.available
-        cooldowns = status.get("cooldowns", [])
-        if self._outbound is not None and self.writes_enabled and status.get("authorized") is True:
+        stored: list[dict[str, object]] = []
+        if self._outbound is not None and writes.enabled and status.get("authorized") is True:
             try:
                 stored = await self._journal.cooldowns()
-                cooldowns = [*cooldowns, *stored] if isinstance(cooldowns, list) else stored
             except ToolError:
                 pass
+        cooldowns = _merge_cooldowns(status.get("cooldowns", []), stored)
         return {
             **status,
-            "mode": "read_write" if self.writes_enabled else "read_only",
-            "allow_drafts": self._write_policy().allow_drafts,
-            "allow_send_messages": self._write_policy().allow_send_messages,
-            "allow_send_files": self._write_policy().allow_send_files,
-            "allow_bot_callbacks": self._write_policy().allow_bot_callbacks,
-            "allowed_write_chat_ids": list(self._write_policy().allowed_write_chat_ids),
-            "allow_all_write_chats": self._write_policy().allow_all_write_chats,
-            "allow_one_off_sends": self._write_policy().allow_one_off_sends,
+            "mode": "read_write" if writes.enabled else "read_only",
+            "allow_drafts": writes.allow_drafts,
+            "allow_send_messages": writes.allow_send_messages,
+            "allow_send_files": writes.allow_send_files,
+            "allow_bot_callbacks": writes.allow_bot_callbacks,
+            "allowed_write_chat_ids": list(writes.allowed_write_chat_ids),
+            "allow_all_write_chats": writes.allow_all_write_chats,
+            "allow_one_off_sends": writes.allow_one_off_sends,
             "require_send_message_confirmation": writes.require_send_message_confirmation,
             "require_send_file_confirmation": writes.require_send_file_confirmation,
             "require_bot_callback_confirmation": writes.require_bot_callback_confirmation,
             "require_draft_overwrite_confirmation": writes.require_draft_overwrite_confirmation,
             "confirmation_required": writes.confirmation_required,
-            "message_actions_enabled": self.message_actions_enabled,
+            "message_actions_enabled": bool(writes.message_actions.rules),
             "message_action_confirmation": writes.message_actions.confirmation,
             "confirmation_supported": None,
             "cooldowns": cooldowns,
@@ -498,14 +519,16 @@ class Service:
         )
 
     async def get_chat(self, chat_ref: str) -> dict[str, object]:
-        result = await self._catalog.get_chat(chat_ref=chat_ref)
+        chat, result = await self._catalog.get_chat_with_model(chat_ref=chat_ref)
         policy = self._write_policy()
         if self._outbound is not None and (policy.allow_send_messages or policy.allow_send_files):
             capability = "allow_send_messages" if policy.allow_send_messages else "allow_send_files"
             try:
-                await self._outbound.recipient(chat_ref, capability)
+                await self._outbound.authorize(chat, capability)
                 result["server_can_send"] = True
-            except ToolError:
+            except ToolError as exc:
+                if exc.code not in _WRITE_DENIAL_CODES:
+                    raise
                 result["server_can_send"] = False
         return result
 

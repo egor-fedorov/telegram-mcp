@@ -300,9 +300,11 @@ class OperationJournal:
                     )
                 await self._prepare_for_dispatch(operation, before_dispatch)
                 operation.dispatched = True
-                if isinstance(operation.receipt, ActionReceipt):
+                if isinstance(operation.receipt, (SendReceipt, ActionReceipt)):
                     operation.receipt.error = None
                     operation.receipt.retry_at = None
+                elif isinstance(operation.receipt, CallbackReceipt):
+                    operation.receipt.error = None
                 await self._save(operation)
                 operation.receipt = await dispatch(operation)
         except ConfirmationPending:
@@ -341,15 +343,20 @@ class OperationJournal:
             "CALLBACK_UNCERTAIN",
             "ACTION_UNCERTAIN",
         )
+        deferrable = error.code == "RATE_LIMITED" or (
+            not operation.dispatched and error.code in ("SERVER_BUSY", "CATALOG_LOADING")
+        )
         if uncertain or was_dispatched:
             operation.receipt.status = "unknown"
-        elif error.code == "RATE_LIMITED":
+        elif deferrable:
             operation.receipt.status = "pending"
             operation.dispatched = False
         else:
             operation.receipt.status = "failed"
         operation.receipt.error = error.issue(chat_id=operation.chat_id)
-        if error.retry_after and isinstance(operation.receipt, (SendReceipt, ActionReceipt)):
-            operation.receipt.retry_at = self.context.clock.utc_now() + timedelta(
-                seconds=error.retry_after
+        if isinstance(operation.receipt, (SendReceipt, ActionReceipt)):
+            operation.receipt.retry_at = (
+                self.context.clock.utc_now() + timedelta(seconds=error.retry_after)
+                if error.retry_after and operation.receipt.status != "failed"
+                else None
             )

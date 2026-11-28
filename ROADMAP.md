@@ -44,6 +44,16 @@ and `mcp.token`, give file uploads a 120-second timeout ahead of the journal dis
 marker, and reject malformed, out-of-range, non-ASCII, and `777000` references before
 entity RPCs.
 
+Subsequent medium-priority maintenance prevents `ToolCallGate.while_waiting` from
+masking confirmation outcomes and keeps pre-dispatch `SERVER_BUSY`/`CATALOG_LOADING`
+deferrals retryable under the same `idempotency_key`, deduplicates `get_status`
+cooldowns over one policy snapshot, evaluates `get_chat` send capability in one peer
+lookup without hiding transient failures, classifies `connect` bridge transport errors
+and timeouts cleanly without `null` JSON fields, and improves offline local CLI
+maintenance (`files remove` existence checks, real `operations prune-payloads`
+previews, `operations list` filters, and `drafts list` access to preserved user draft
+snapshots).
+
 ## Milestones
 
 | ID | Status | Outcome |
