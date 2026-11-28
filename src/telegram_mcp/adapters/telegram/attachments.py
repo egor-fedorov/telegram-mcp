@@ -6,6 +6,8 @@ from typing import Any
 from telethon import errors, types, utils
 
 from telegram_mcp.adapters.telegram.buttons import normalize_markup
+from telegram_mcp.adapters.telegram.mapping import normalize_web_page
+from telegram_mcp.adapters.telegram.metadata import normalize_entities, normalize_poll
 from telegram_mcp.adapters.telegram.runtime import TelegramRuntime
 from telegram_mcp.application.attachment_ports import (
     DOWNLOAD_TIMEOUT_SECONDS,
@@ -14,8 +16,8 @@ from telegram_mcp.application.attachment_ports import (
     AttachmentSource,
     AttachmentWriter,
 )
-from telegram_mcp.domain.auth_notifications import authentication_notice
-from telegram_mcp.domain.models import MessageRef, ToolError
+from telegram_mcp.domain.auth_notifications import authentication_notice_in
+from telegram_mcp.domain.models import MessageRef, ToolError, message_auth_fragments
 
 _REFERENCE_ERRORS = (
     errors.FileReferenceExpiredError,
@@ -149,16 +151,14 @@ class AttachmentGateway:
             or str(utils.get_peer_id(raw.peer_id)) != ref.chat_id
         ):
             raise _unavailable()
-        if authentication_notice(
-            " ".join(
-                (
-                    raw.message or "",
-                    str(raw.entities),
-                    str(normalize_markup(raw.reply_markup)),
-                    str(getattr(raw.media, "webpage", None)),
-                )
-            )
-        ):
+        fragments = message_auth_fragments(
+            text=raw.message or "",
+            entities=normalize_entities(getattr(raw, "entities", None)),
+            web_page=normalize_web_page(getattr(raw, "media", None)),
+            reply_markup=normalize_markup(raw.reply_markup),
+            poll=normalize_poll(getattr(raw, "media", None)),
+        )
+        if authentication_notice_in(fragments):
             raise ToolError(
                 "AUTH_NOTIFICATION_FILTERED", "Authentication notices are not available."
             )

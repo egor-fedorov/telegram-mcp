@@ -16,6 +16,7 @@ from telegram_mcp.domain.outbound import (
     CallbackReceipt,
     Draft,
     OutboundOperation,
+    RegisteredFile,
     SendReceipt,
     SendRequest,
 )
@@ -32,6 +33,8 @@ class FakeOutbound:
         self.supported_actions: set[Action] = {"edit", "delete_for_me", "delete_for_everyone"}
         self.drafts: dict[str, Draft] = {}
         self.sent: dict[int, SendReceipt] = {}
+        self.upload_calls: list[tuple[str, RegisteredFile, bytes]] = []
+        self.upload_error: ToolError | None = None
         self.send_calls: list[tuple[int, SendRequest, bytes | None]] = []
         self.send_error: ToolError | None = None
         self.callback_error: ToolError | None = None
@@ -83,8 +86,18 @@ class FakeOutbound:
             exists=bool(text),
         )
 
+    async def upload_file(self, chat_id: str, file: RegisteredFile, data: bytes) -> object:
+        self.upload_calls.append((chat_id, file, data))
+        if self.upload_error:
+            raise self.upload_error
+        return ("uploaded", file.file_id, file.sha256)
+
     async def send(
-        self, operation: OutboundOperation, request: SendRequest, data: bytes | None
+        self,
+        operation: OutboundOperation,
+        request: SendRequest,
+        data: bytes | None,
+        uploaded: object | None = None,
     ) -> SendReceipt:
         self.send_calls.append((operation.random_id, request, data))
         if self.send_error:

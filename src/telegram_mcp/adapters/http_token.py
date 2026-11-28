@@ -26,10 +26,14 @@ def _protect_windows_token(path: Path) -> None:
 
 def load_token(path: Path, *, create: bool = False) -> str:
     try:
+        if path.is_symlink() or path.is_junction():
+            raise OSError("HTTP token path cannot be a symbolic link or junction")
         if create:
             path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
             try:
-                fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+                fd = os.open(
+                    path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0), 0o600
+                )
             except FileExistsError:
                 protect_token(path)
             else:
@@ -40,7 +44,8 @@ def load_token(path: Path, *, create: bool = False) -> str:
                 except BaseException:
                     path.unlink(missing_ok=True)
                     raise
-        with path.open("r", encoding="ascii") as stream:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        with os.fdopen(fd, "r", encoding="ascii") as stream:
             value = stream.read(1024).strip()
         if re.fullmatch(r"[A-Za-z0-9_-]{43}", value) is None:
             raise ValueError("Invalid token format")

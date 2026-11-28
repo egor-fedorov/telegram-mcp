@@ -69,3 +69,43 @@ async def test_unicode_chat_id_cannot_bypass_service_notification_policy(
             assert json.loads(text[text.index("{") :])["code"] == "INVALID_REFERENCE"
         telegram.get_entity.assert_not_awaited()
         telegram.get_messages.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("ref", "expected_code"),
+    [
+        ("777000", "ACCESS_DENIED"),
+        ("77700\u0660", "INVALID_REFERENCE"),
+        ("77700\uff10", "INVALID_REFERENCE"),
+    ],
+)
+async def test_chat_ref_tools_reject_service_chat_and_unicode_aliases_before_entity_rpc(
+    tmp_path, ref: str, expected_code: str
+) -> None:
+    settings = Settings(
+        session_path=tmp_path / "account.session",
+        allow_all_chats=True,
+        allow_send_messages=True,
+        allow_all_write_chats=True,
+    )
+    telegram = AsyncMock()
+    telegram.is_connected = lambda: True
+    telegram.get_entity.return_value = types.User(id=777000, first_name="Telegram")
+    telegram.get_me.return_value = types.User(id=101, first_name="Owner")
+    backend = TelegramBackend(settings, runtime=TelegramRuntime(settings, client=telegram))
+    calls = (
+        ("get_chat", {"chat_ref": ref}),
+        ("get_history", {"chat_ref": ref}),
+        ("get_changes", {"chat_ref": ref}),
+        ("create_watch", {"name": "service-check", "chat_refs": [ref]}),
+        ("resolve_recipient", {"chat_ref": ref}),
+        ("send_message", {"chat_ref": ref, "text": "Hello", "idempotency_key": "k-1"}),
+    )
+    async with Client(create_server(build_service(backend, settings))) as client:
+        for tool_name, arguments in calls:
+            result = await client.call_tool(tool_name, arguments)
+            assert result.is_error, f"{tool_name}({ref!r}) must fail"
+            text = "".join(block.text for block in result.content if block.type == "text")
+            assert json.loads(text[text.index("{") :])["code"] == expected_code
+    telegram.get_entity.assert_not_awaited()
+    telegram.get_messages.assert_not_awaited()

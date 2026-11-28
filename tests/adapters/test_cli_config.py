@@ -335,3 +335,73 @@ async def test_configure_public_channel_opt_in(
     assert loaded.allow_public_channel_discovery is (not initial if reading else expected)
     assert loaded.allowed_chat_ids == ["1"]
     assert backend.closed
+
+
+async def test_configure_never_persists_env_overrides_into_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "config.toml"
+    path.write_text('allowed_chat_ids = ["1"]\n', encoding="utf-8")
+    monkeypatch.setenv("TELEGRAM_API_ID", "999")
+    monkeypatch.setenv("TELEGRAM_API_HASH", "env-only-secret")
+    monkeypatch.setenv("TELEGRAM_SESSION_PATH", str(tmp_path / "env.session"))
+    settings = load_settings(path)
+    monkeypatch.setattr("telegram_mcp.adapters.cli.sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda _: "")
+    await configure(settings, path, lambda _: FakeBackend())
+    saved = path.read_text(encoding="utf-8")
+    assert "env-only-secret" not in saved
+    assert "api_id" not in saved
+    assert "api_hash" not in saved
+    assert "env.session" not in saved
+
+
+async def test_configure_preserves_file_credentials_when_env_overrides_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "config.toml"
+    path.write_text(
+        'api_id = 111\napi_hash = "file-secret"\nallowed_chat_ids = ["1"]\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("TELEGRAM_API_ID", "222")
+    monkeypatch.setenv("TELEGRAM_API_HASH", "env-override-secret")
+    settings = load_settings(path)
+    monkeypatch.setattr("telegram_mcp.adapters.cli.sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda _: "")
+    await configure(settings, path, lambda _: FakeBackend())
+    saved = path.read_text(encoding="utf-8")
+    assert "env-override-secret" not in saved
+    assert "file-secret" in saved
+    assert "api_id = 111" in saved
+
+
+async def test_login_with_env_credentials_does_not_write_them_to_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "config.toml"
+    monkeypatch.setenv("TELEGRAM_API_ID", "12345")
+    monkeypatch.setenv("TELEGRAM_API_HASH", "env-login-secret")
+    settings = load_settings(path)
+    authenticate = AsyncMock()
+    monkeypatch.setattr("telegram_mcp.adapters.cli.sys.stdin.isatty", lambda: True)
+    await login(settings, path, authenticate)
+    authenticate.assert_awaited_once()
+    assert authenticate.await_args is not None
+    assert authenticate.await_args.args[0].credentials() == (12345, "env-login-secret")
+    saved = path.read_text(encoding="utf-8")
+    assert "env-login-secret" not in saved and "api_hash" not in saved and "api_id" not in saved
+
+
+async def test_login_with_interactive_credentials_saves_them_to_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "config.toml"
+    settings = load_settings(path)
+    authenticate = AsyncMock()
+    monkeypatch.setattr("telegram_mcp.adapters.cli.sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda _: "54321")
+    monkeypatch.setattr("telegram_mcp.adapters.cli.getpass.getpass", lambda _: "interactive-secret")
+    await login(settings, path, authenticate)
+    loaded = load_settings(path)
+    assert loaded.credentials() == (54321, "interactive-secret")

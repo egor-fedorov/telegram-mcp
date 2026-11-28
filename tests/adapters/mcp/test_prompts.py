@@ -164,6 +164,9 @@ async def test_calendar_dates_use_prompt_or_configured_zone_and_aware_offsets_ar
         {"chat_ref": "https://example.com/jobs"},
         {"chat_ref": "1", "unexpected": "value"},
         {"folder_id": "-1"},
+        {"chat_ref": "1", "days": "\u0667"},
+        {"folder_id": "\u0663"},
+        {"chat_ref": "77700\u0660"},
         # Midnight is skipped (spring) and repeated (autumn) in Havana.
         {
             "chat_ref": "1",

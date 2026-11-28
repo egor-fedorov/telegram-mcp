@@ -58,6 +58,8 @@ async def test_disabled_downloads_do_not_touch_telegram_or_disk(
         "1:10:preview",
         "1:2147483648:document",
         "01:10:photo",
+        "77700\u0660:1:photo",
+        "1:\u0661\u0660:document",
     ],
 )
 async def test_invalid_attachment_id_has_no_backend_effect(tmp_path: Path, identifier: str) -> None:

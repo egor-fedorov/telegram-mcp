@@ -30,6 +30,27 @@ async def test_link_resolution_and_rejection_of_external_links() -> None:
         await backend.resolve_message("https://t.me/+invite")
 
 
+@pytest.mark.parametrize(
+    "bad_ref",
+    [
+        "https://t.me/c/123/\u00b2",
+        "https://t.me/channel/1?comment=\u00b2",
+        "https://t.me/c/123/99999999999999999",
+        "12:99999999999999999",
+        "77700\u0660:1",
+        "https://t.me/c/\u0661\u0662\u0663/\u0664\u0665",
+        "https://t.me/c/0/1",
+        "https://t.me/c/123/01",
+    ],
+)
+async def test_malformed_or_non_ascii_message_references_raise_invalid_reference(
+    bad_ref: str,
+) -> None:
+    backend = TelegramBackend(Settings())
+    with pytest.raises(ToolError, match="INVALID_REFERENCE"):
+        await backend.resolve_message(bad_ref)
+
+
 async def test_real_adapter_filters_dates_without_losing_pagination_position() -> None:
     settings = Settings()
     chat_cache = {}

@@ -10,7 +10,11 @@ from telegram_mcp.application.ports import ChatPort, Clock
 from telegram_mcp.domain.models import Chat, ToolError
 from telegram_mcp.domain.outbound import RecipientBinding, WriteGrant, WritePolicy
 from telegram_mcp.domain.policy import SERVICE_NOTIFICATIONS_ID
-from telegram_mcp.domain.references import chat_target, is_canonical_chat_id
+from telegram_mcp.domain.references import (
+    chat_target,
+    is_canonical_chat_id,
+    reject_service_chat_ref,
+)
 
 
 def recipient_selector(ref: str) -> str:
@@ -65,12 +69,14 @@ class OutboundContext:
         self, ref: str, capability: str, *, bot: bool = False, grant: WriteGrant | None = None
     ) -> Chat:
         self.enabled(capability)
+        reject_service_chat_ref(ref)
         chat = await self.chats.resolve_chat(ref, refresh=True)
         await self.authorize(chat, capability, bot=bot, grant=grant)
         return chat
 
     async def bind(self, ref: str, capability: str, *, bot: bool = False) -> RecipientBinding:
         self.enabled(capability)
+        reject_service_chat_ref(ref)
         chat = await self.chats.resolve_chat(ref, refresh=True)
         grant = await self.authorize(chat, capability, bot=bot)
         return RecipientBinding(

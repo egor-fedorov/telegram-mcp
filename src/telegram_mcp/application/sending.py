@@ -71,8 +71,23 @@ class SendService:
                         "MESSAGE_UNAVAILABLE", "The selected reply target is unavailable."
                     )
 
+        uploaded: object | None = None
+
+        async def before_dispatch(operation: OutboundOperation) -> None:
+            nonlocal uploaded
+            if file is None:
+                return
+            expected = RegisteredFile.model_validate(operation.payload["file"])
+            if data is None:
+                raise ToolError("FILE_UNAVAILABLE", "Registered file bytes are unavailable.")
+            uploaded = await self.context.backend.upload_file(binding.chat_id, expected, data)
+
         async def dispatch(operation: OutboundOperation) -> SendReceipt:
-            result = await self.context.backend.send(operation, request, data)
+            result = (
+                await self.context.backend.send(operation, request, data, uploaded)
+                if uploaded is not None
+                else await self.context.backend.send(operation, request, data)
+            )
             result.file = RegisteredFile.model_validate(operation.payload["file"]) if file else None
             return result
 
@@ -93,6 +108,7 @@ class SendService:
             recipient=binding,
             reply_selector=reply_to,
             reply_ref=reply,
+            before_dispatch=before_dispatch if file is not None else None,
         )
         assert isinstance(result, SendReceipt)
         return result

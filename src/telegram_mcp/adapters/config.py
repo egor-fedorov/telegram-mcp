@@ -12,6 +12,7 @@ from typing import Literal
 from platformdirs import user_cache_path, user_config_path, user_data_path
 from pydantic import Field, PrivateAttr, SecretStr, ValidationError, field_validator
 
+from telegram_mcp.adapters.private_paths import create_private_parents, protect_private_path
 from telegram_mcp.domain.message_actions import ActionPolicy
 from telegram_mcp.domain.models import Model, ToolError
 from telegram_mcp.domain.outbound import WritePolicy
@@ -22,6 +23,8 @@ from telegram_mcp.domain.references import is_canonical_chat_id
 
 class Settings(Model):
     _source_path: Path | None = PrivateAttr(default=None)
+    _env_overrides: frozenset[str] = PrivateAttr(default_factory=frozenset)
+    _file_values: dict[str, int | str] = PrivateAttr(default_factory=dict)
     api_id: int | None = Field(default=None, gt=0)
     api_hash: SecretStr | None = Field(default=None, min_length=1)
     session_path: Path = Field(
@@ -139,9 +142,13 @@ def validation_error(
 
 def validate_settings(settings: Settings, source: str) -> Settings:
     try:
-        return Settings.model_validate(settings.model_dump())
+        validated = Settings.model_validate(settings.model_dump())
     except ValidationError as exc:
         raise validation_error(exc, source) from None
+    validated._source_path = settings._source_path
+    validated._env_overrides = settings._env_overrides
+    validated._file_values = dict(settings._file_values)
+    return validated
 
 
 def local_io_error(action: str, path: Path, error: OSError) -> ToolError:
@@ -182,6 +189,7 @@ def load_settings(path: Path | None = None) -> Settings:
         raise ToolError(
             "INVALID_CONFIGURATION", f"{path}: invalid TOML syntax{position}."
         ) from None
+    file_data = dict(data)
     overrides = {}
     for key, environment in (
         ("api_id", "TELEGRAM_API_ID"),
@@ -210,7 +218,21 @@ def load_settings(path: Path | None = None) -> Settings:
         path.expanduser().absolute() for path in settings.allowed_upload_directories
     ]
     settings._source_path = path.absolute()
+    settings._env_overrides = frozenset(overrides)
+    settings._file_values = _file_override_values(file_data, overrides)
     return settings
+
+
+def _file_override_values(
+    file_data: dict[str, object], overrides: dict[str, str]
+) -> dict[str, int | str]:
+    values: dict[str, int | str] = {}
+    for key in overrides:
+        if key in file_data:
+            raw = file_data[key]
+            if isinstance(raw, (int, str)) and not isinstance(raw, bool):
+                values[key] = raw
+    return values
 
 
 def save_settings(settings: Settings, path: Path) -> None:
@@ -218,6 +240,11 @@ def save_settings(settings: Settings, path: Path) -> None:
     data = settings.model_dump(mode="json", exclude_none=True)
     if settings.api_hash:
         data["api_hash"] = settings.api_hash.get_secret_value()
+    for key in settings._env_overrides:
+        if key in settings._file_values:
+            data[key] = settings._file_values[key]
+        else:
+            data.pop(key, None)
     actions = data.pop("message_actions")
     lines = [f"{key} = {json.dumps(value, ensure_ascii=False)}" for key, value in data.items()]
     lines.extend(["", "[message_actions]", f"confirmation = {json.dumps(actions['confirmation'])}"])
@@ -230,12 +257,17 @@ def save_settings(settings: Settings, path: Path) -> None:
         )
     text = "\n".join(lines) + "\n"
     try:
-        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if path.is_symlink() or path.is_junction():
+            raise OSError("Configuration path cannot be a symbolic link or junction")
+        create_private_parents(path.parent)
         fd, temporary = tempfile.mkstemp(prefix=".config-", dir=path.parent)
+        temp_path = Path(temporary)
         try:
             with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
+                protect_private_path(temp_path)
                 stream.write(text)
             os.replace(temporary, path)
+            protect_private_path(path)
         finally:
             with suppress(FileNotFoundError):
                 os.unlink(temporary)

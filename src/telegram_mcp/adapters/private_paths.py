@@ -4,6 +4,18 @@ import sys
 from pathlib import Path
 
 
+def create_private_parents(path: Path) -> None:
+    """Create missing parent directories privately without modifying pre-existing parents."""
+    missing: list[Path] = []
+    current = path
+    while not current.exists():
+        missing.append(current)
+        current = current.parent
+    for candidate in reversed(missing):
+        candidate.mkdir(mode=0o700, exist_ok=True)
+        protect_private_path(candidate, directory=True)
+
+
 def prepare_private_directory(path: Path) -> None:
     """Create private parents without following redirected storage paths."""
     for candidate in (path, *path.parents):

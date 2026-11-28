@@ -1,5 +1,5 @@
-import os
 import stat
+import sys
 from pathlib import Path
 
 import pytest
@@ -7,6 +7,7 @@ from pydantic import SecretStr, ValidationError
 
 from telegram_mcp.adapters.config import Settings, load_settings, save_settings
 from telegram_mcp.domain.models import ToolError
+from tests.support.windows_acl import assert_windows_token_acl
 
 OUTBOUND_POLICY_DEFAULTS = {
     "allow_all_write_chats": False,
@@ -58,9 +59,23 @@ def test_configuration_roundtrip_and_file_permissions(
     assert loaded.allowed_folder_ids == [1]
     assert loaded.allow_public_channel_reads is True
     assert loaded.allow_public_channel_discovery is True
-    if os.name != "nt":
+    if sys.platform == "win32":
+        assert_windows_token_acl(path)
+    else:
         assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert "example-not-a-real-key" not in repr(loaded)
+
+
+def test_save_settings_rejects_symlink_target(tmp_path: Path) -> None:
+    if sys.platform == "win32":
+        pytest.skip("POSIX symlink test")
+    real = tmp_path / "real.toml"
+    real.write_text("allow_all_chats = false\n", encoding="utf-8")
+    link = tmp_path / "config.toml"
+    link.symlink_to(real)
+    with pytest.raises(ToolError, match="LOCAL_IO_ERROR"):
+        save_settings(Settings(allow_all_chats=True), link)
+    assert real.read_text(encoding="utf-8") == "allow_all_chats = false\n"
 
 
 def test_public_channels_require_explicit_configuration(tmp_path: Path) -> None:

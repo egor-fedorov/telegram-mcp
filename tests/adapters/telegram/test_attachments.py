@@ -83,6 +83,25 @@ async def test_authentication_notice_attachment_is_refused_before_download():
         await backend.prepare_attachment(REF, "document")
     client.download_media.assert_not_called()
 
+    link_notice = message(
+        message="Sign in",
+        entities=[types.MessageEntityTextUrl(0, 7, "https://example.test/?token=abcdefghi")],
+    )
+    backend, client = adapter(link_notice)
+    with pytest.raises(ToolError, match="AUTH_NOTIFICATION_FILTERED"):
+        await backend.prepare_attachment(REF, "document")
+    client.download_media.assert_not_called()
+
+
+async def test_ordinary_attachment_with_numeric_entity_offsets_is_not_falsely_filtered():
+    raw = message(
+        message="Security code checklist",
+        entities=[types.MessageEntityBold(1024, 8)],
+    )
+    backend, _ = adapter(raw)
+    source = await backend.prepare_attachment(REF, "document")
+    assert source.identity == "document:10"
+
 
 @pytest.mark.parametrize(
     "attributes",

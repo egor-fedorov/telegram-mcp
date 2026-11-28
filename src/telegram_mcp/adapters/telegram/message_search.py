@@ -1,6 +1,5 @@
 """Native per-chat and global search with explicit continuation positions."""
 
-import re
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -29,6 +28,7 @@ from telegram_mcp.application.requests import (
     SearchRead,
 )
 from telegram_mcp.domain.models import Chat, ToolError
+from telegram_mcp.domain.references import is_canonical_chat_id
 
 
 def native_filter(filters: ReadFilters) -> Any:
@@ -315,7 +315,7 @@ class MessageSearch:
     def _global_peer(self, offset: GlobalOffset) -> Any:
         offset_peer: Any = types.InputPeerEmpty()
         if offset.peer_id is not None:
-            if not re.fullmatch(r"-?[1-9]\d*", offset.peer_id):
+            if not is_canonical_chat_id(offset.peer_id):
                 raise ToolError("INVALID_CURSOR", "Invalid global search peer.")
             native_id, kind = utils.resolve_id(int(offset.peer_id))
             cached = self.chats.cache.get(offset.peer_id)

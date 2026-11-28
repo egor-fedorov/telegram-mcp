@@ -182,3 +182,22 @@ async def test_public_exception_rejects_private_and_non_broadcast_entities(entit
     )
     with pytest.raises(ToolError, match="ACCESS_DENIED"):
         await backend.public_channel("-1000000000123")
+
+
+@pytest.mark.parametrize(
+    ("ref", "code"),
+    [
+        ("777000", "ACCESS_DENIED"),
+        ("77700\u0660", "INVALID_REFERENCE"),
+        ("77700\uff10", "INVALID_REFERENCE"),
+    ],
+)
+async def test_resolve_chat_blocks_service_notifications_and_unicode_ids_before_rpc(
+    ref: str, code: str
+) -> None:
+    settings = Settings()
+    client = SimpleNamespace(is_connected=lambda: True, get_entity=AsyncMock())
+    backend = TelegramBackend(settings, runtime=TelegramRuntime(settings, client=client))
+    with pytest.raises(ToolError, match=code):
+        await backend.resolve_chat(ref, refresh=True)
+    client.get_entity.assert_not_awaited()

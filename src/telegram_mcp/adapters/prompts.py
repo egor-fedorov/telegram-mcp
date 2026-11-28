@@ -113,7 +113,7 @@ def _bounded_int(arguments: dict[str, str], name: str, default: int, upper: int)
     raw = arguments.get(name)
     if raw is None:
         return default
-    if not re.fullmatch(r"\s*\d{1,4}\s*", raw) or not 1 <= int(raw) <= upper:
+    if not re.fullmatch(r"\s*[0-9]{1,4}\s*", raw) or not 1 <= int(raw) <= upper:
         raise invalid(f"{name} must be an integer from 1 to {upper}.")
     return int(raw)
 
@@ -234,7 +234,7 @@ not a new event."""
         zone_name = (arguments.get("timezone") or self.default_timezone).strip()
         zone = load_zone(zone_name)
         days = arguments.get("days")
-        if days is not None and not re.fullmatch(r"\s*\d{1,3}\s*", days):
+        if days is not None and not re.fullmatch(r"\s*[0-9]{1,3}\s*", days):
             raise invalid("days must be an integer from 1 to 365.")
         # Telegram dates have whole-second precision; freeze the clock once per render.
         now = self.service.now().replace(microsecond=0)
@@ -295,7 +295,7 @@ digest, the user can run export_history."""
     async def _folder(self, arguments: dict[str, str]) -> tuple[int, str | None]:
         if "folder_id" in arguments:
             raw = arguments["folder_id"].strip()
-            if not re.fullmatch(r"\d{1,9}", raw):
+            if not re.fullmatch(r"[0-9]{1,9}", raw):
                 raise invalid("folder_id must be a nonnegative integer.")
             return int(raw), None
         title = arguments["folder_name"]
@@ -330,6 +330,6 @@ def _display(
 ) -> tuple[datetime, datetime]:
     """Show computed bounds in the zone; explicit aware timestamps keep their offsets."""
     explicit = arguments.get("date_from")
-    if explicit is not None and not re.fullmatch(r"\s*\d{4}-\d{2}-\d{2}\s*", explicit):
+    if explicit is not None and not re.fullmatch(r"\s*[0-9]{4}-[0-9]{2}-[0-9]{2}\s*", explicit):
         return start, end
     return start.astimezone(zone), end.astimezone(zone)
