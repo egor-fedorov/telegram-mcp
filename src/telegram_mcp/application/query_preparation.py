@@ -21,6 +21,7 @@ from telegram_mcp.application.requests import (
 from telegram_mcp.domain.folders import require_folders, select_chats
 from telegram_mcp.domain.models import Chat, Scope, ToolError, TraversalBudget
 from telegram_mcp.domain.policy import SERVICE_NOTIFICATIONS_ID
+from telegram_mcp.domain.references import reject_service_chat_ref
 
 
 @dataclass(frozen=True)
@@ -132,9 +133,11 @@ class QueryPreparation:
         """Resolve a single named source freshly; plural selectors stay as given."""
         selection = spec.selection
         if selection.source_ref is not None:
+            reject_service_chat_ref(selection.source_ref)
             chat = await self.chats.resolve_chat(selection.source_ref, refresh=True)
             return [chat.id], chat
         if isinstance(spec.read, TopicRead) and selection.chat_ids:
+            reject_service_chat_ref(selection.chat_ids[0])
             chat = await self.chats.resolve_chat(selection.chat_ids[0], refresh=True)
             return [chat.id], chat
         return selection.chat_ids, None

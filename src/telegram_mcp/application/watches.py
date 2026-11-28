@@ -17,7 +17,7 @@ from telegram_mcp.application.watch_sweep import WatchSweep
 from telegram_mcp.domain.changes import CheckpointState
 from telegram_mcp.domain.folders import select_chats
 from telegram_mcp.domain.models import ToolError
-from telegram_mcp.domain.references import chat_target
+from telegram_mcp.domain.references import reject_service_chat_ref
 from telegram_mcp.domain.watches import (
     BatchArchive,
     PendingDelivery,
@@ -99,7 +99,9 @@ class WatchService:
                 "INVALID_ARGUMENT", "date_from must have a timezone and must not be in the future."
             )
         refs = list(
-            dict.fromkeys(str(chat_target(ref)).lstrip("@").lower() for ref in chat_refs or [])
+            dict.fromkeys(
+                str(reject_service_chat_ref(ref)).lstrip("@").lower() for ref in chat_refs or []
+            )
         )
         async with self._request(name):
             try:

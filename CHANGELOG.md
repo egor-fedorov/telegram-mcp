@@ -6,6 +6,13 @@ A version entry describes its target artifact. Verify publication on [PyPI](http
 
 ## [Unreleased]
 
+### Fixes
+
+- Filter authentication notices using only user-visible text and URL fields with proximity matching, eliminating false positives on drafts and messages with numeric metadata or dates while adding coverage for common OTP/2FA/passcode/confirmation-code notices.
+- Keep `TELEGRAM_API_ID`, `TELEGRAM_API_HASH`, and `TELEGRAM_SESSION_PATH` environment overrides out of `config.toml` when running `telegram-mcp configure` or `telegram-mcp login`, and apply private file permissions/Windows ACLs and symlink checks when writing `config.toml`, `account.session`, and `mcp.token`.
+- Use an extended 120-second upload timeout for `send_file` transfers and complete file uploads before persisting the dispatch marker so upload failures or cancellations report a failed/pending status instead of `unknown`.
+- Reject non-ASCII digits, Unicode superscripts, out-of-range message IDs, and service-notification (`777000`) references before issuing any Telegram entity lookup.
+
 ## [0.9.0] - 2026-11-25
 
 ### Message actions

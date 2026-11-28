@@ -3,6 +3,7 @@
 import asyncio
 import os
 import stat
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -16,6 +17,7 @@ from telegram_mcp.adapters.session import SessionLease
 from telegram_mcp.adapters.telegram.auth import authenticate
 from telegram_mcp.domain.models import ToolError
 from tests.support.qr_auth import TOKEN, FakeQR, qr_client, scan_codes
+from tests.support.windows_acl import assert_windows_token_acl
 
 
 def settings_for(path: Path) -> Settings:
@@ -57,7 +59,9 @@ async def test_authentication_releases_session_and_restores_umask(
     )
     if failure is None:
         await operation
-        if os.name != "nt":
+        if sys.platform == "win32":
+            assert_windows_token_acl(session)
+        else:
             assert stat.S_IMODE(session.stat().st_mode) == 0o600
     else:
         expected = {
@@ -177,3 +181,24 @@ def test_policy_provider_snapshots_current_rules_without_credentials() -> None:
     assert second.allowed_chat_ids == () and second.allow_public_channel_reads
     assert "synthetic" not in repr(first)
     assert not hasattr(first, "api_hash") and not hasattr(first, "session_path")
+
+
+async def test_authentication_rejects_symlink_session_before_opening_client(
+    tmp_path: Path,
+) -> None:
+    if sys.platform == "win32":
+        pytest.skip("POSIX symlink test")
+    target = tmp_path / "target.session"
+    target.touch()
+    link = tmp_path / "account.session"
+    link.symlink_to(target)
+    factory = Mock()
+    with pytest.raises(OSError):
+        await authenticate(
+            settings_for(link),
+            phone=Mock(),
+            code=Mock(),
+            password=Mock(),
+            client_factory=factory,
+        )
+    factory.assert_not_called()

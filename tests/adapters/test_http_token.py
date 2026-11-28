@@ -58,3 +58,16 @@ def test_token_permission_failure_removes_empty_new_file(
         load_token(path, create=True)
     assert not path.exists()
     assert "synthetic-private-path" not in str(caught.value)
+
+
+def test_http_token_rejects_symlink_path(tmp_path: Path) -> None:
+    if sys.platform == "win32":
+        pytest.skip("POSIX symlink test")
+    real = tmp_path / "real.token"
+    real.write_text("a" * 43 + "\n", encoding="ascii")
+    link = tmp_path / "mcp.token"
+    link.symlink_to(real)
+    with pytest.raises(ToolError, match="HTTP_TOKEN_ERROR"):
+        load_token(link, create=True)
+    with pytest.raises(ToolError, match="HTTP_TOKEN_ERROR"):
+        load_token(link)

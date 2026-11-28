@@ -13,7 +13,7 @@ from telegram_mcp.adapters.telegram.mapping import (
 from telegram_mcp.adapters.telegram.runtime import TelegramRuntime
 from telegram_mcp.application.ports import Clock, FolderName
 from telegram_mcp.domain.models import Chat, Folder, ToolError
-from telegram_mcp.domain.references import chat_target
+from telegram_mcp.domain.references import reject_service_chat_ref
 
 
 class ChatGateway:
@@ -51,7 +51,7 @@ class ChatGateway:
         await self.dialog_catalog.close()
 
     async def resolve_entity(self, ref: str) -> Any:
-        target = chat_target(ref)
+        target = reject_service_chat_ref(ref)
         client = await self.runtime.ensure()
         try:
             return await self.runtime.call(client.get_entity(target))

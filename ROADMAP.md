@@ -36,6 +36,14 @@ Outbound tests check server status while a confirmation form is open and inspect
 the journal during dispatch. A simulated interruption before the receipt is saved
 verifies that reopening the journal reports an unknown outcome.
 
+Post-0.9.0 high-priority fixes tighten authentication-notice filtering to extracted
+user-visible text and URLs with proximity rules and broader OTP/2FA patterns, keep
+environment credential/session overrides out of saved `config.toml` files while
+enforcing private ACLs and symlink rejection on `config.toml`, `account.session`,
+and `mcp.token`, give file uploads a 120-second timeout ahead of the journal dispatch
+marker, and reject malformed, out-of-range, non-ASCII, and `777000` references before
+entity RPCs.
+
 ## Milestones
 
 | ID | Status | Outcome |

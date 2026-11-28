@@ -1,5 +1,6 @@
 """Public TL requests, exact random-id receipts, and no implicit mutation retries."""
 
+import asyncio
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -103,6 +104,67 @@ async def test_file_send_upload_keeps_file_and_caption():
     assert isinstance(rpc, functions.messages.SendMediaRequest)
     assert rpc.message == "My CV" and isinstance(rpc.media, types.InputMediaDocument)
     assert rpc.media.id.id == 123 and rpc.random_id == op.random_id and not rpc.clear_draft
+
+
+async def test_file_upload_uses_extended_timeout_and_reuses_uploaded_media(monkeypatch):
+    wait_for = AsyncMock(wraps=asyncio.wait_for)
+    monkeypatch.setattr("telegram_mcp.adapters.telegram.runtime.asyncio.wait_for", wait_for)
+    client = AsyncMock()
+    client.is_connected = Mock(return_value=True)
+    client.get_input_entity.return_value = types.InputPeerUser(1, 2)
+    client.upload_file.return_value = types.InputFile(
+        id=123, parts=1, name="cv.pdf", md5_checksum=""
+    )
+    document = types.Document(
+        id=123,
+        access_hash=456,
+        file_reference=b"private",
+        date=BASE,
+        mime_type="application/pdf",
+        size=2,
+        dc_id=2,
+        attributes=[],
+    )
+    client.side_effect = [
+        types.MessageMediaDocument(document=document),
+        types.UpdateShortSentMessage(id=7, pts=1, pts_count=1, date=BASE),
+    ]
+    gateway = SendGateway(TelegramRuntime(Settings(), client=client))
+    file = RegisteredFile(
+        file_id="file",
+        name="cv.pdf",
+        mime_type="application/pdf",
+        size=2,
+        sha256="0" * 64,
+        created_at=BASE,
+    )
+    uploaded = await gateway.upload_file("1", file, b"CV")
+    op = operation()
+    op.kind = "file"
+    op.payload = {"file": file.model_dump(mode="json")}
+    request = SendRequest(chat_ref="1", text="My CV", file_id=file.file_id)
+    assert (await gateway.send(op, request, b"CV", uploaded)).status == "sent"
+    assert client.upload_file.await_count == 1
+    assert [call.args[1] for call in wait_for.await_args_list] == [20, 120, 20, 20, 20]
+
+
+def test_draft_auth_filter_ignores_draft_date_metadata_and_blocks_real_notices():
+    for text in ("Send the login link later", "Security code review notes", "Ссылка для входа"):
+        draft = normalize_draft("1", types.DraftMessage(message=text, date=BASE))
+        assert draft.exists and draft.text == text
+    with pytest.raises(ToolError, match="AUTH_NOTIFICATION_FILTERED"):
+        normalize_draft("1", types.DraftMessage(message="Your login code is 123456", date=BASE))
+    with pytest.raises(ToolError, match="AUTH_NOTIFICATION_FILTERED"):
+        normalize_draft(
+            "1",
+            types.DraftMessage(
+                message="Sign in",
+                date=BASE,
+                entities=[
+                    types.MessageEntityTextUrl(0, 7, "https://example.test/?login_token=abcdefghi")
+                ],
+            ),
+        )
 
 
 async def test_native_text_draft_never_uploads_media():

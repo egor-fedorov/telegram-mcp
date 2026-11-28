@@ -13,6 +13,7 @@ from telegram_mcp.domain.outbound import (
     CallbackReceipt,
     Draft,
     OutboundOperation,
+    RegisteredFile,
     SendReceipt,
     SendRequest,
 )
@@ -45,10 +46,17 @@ class OutboundGateway:
     async def save_draft(self, chat_id: str, text: str) -> None:
         await self.drafts.save(chat_id, text)
 
+    async def upload_file(self, chat_id: str, file: RegisteredFile, data: bytes) -> object:
+        return await self.sends.upload_file(chat_id, file, data)
+
     async def send(
-        self, operation: OutboundOperation, request: SendRequest, data: bytes | None
+        self,
+        operation: OutboundOperation,
+        request: SendRequest,
+        data: bytes | None,
+        uploaded: object | None = None,
     ) -> SendReceipt:
-        return await self.sends.send(operation, request, data)
+        return await self.sends.send(operation, request, data, uploaded)
 
     async def callback_message(self, ref: MessageRef) -> Message:
         return await self.callbacks.message(ref)

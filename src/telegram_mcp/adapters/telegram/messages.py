@@ -34,6 +34,12 @@ from telegram_mcp.application.requests import (
     TopicRead,
 )
 from telegram_mcp.domain.models import Message, MessageRef, ToolError
+from telegram_mcp.domain.policy import SERVICE_NOTIFICATIONS_ID
+from telegram_mcp.domain.references import (
+    MAX_CHANNEL_ID,
+    MAX_MESSAGE_ID,
+    is_canonical_positive_int,
+)
 
 
 class MessageGateway:
@@ -60,8 +66,11 @@ class MessageGateway:
     async def resolve_message(self, ref: str | MessageRef) -> MessageRef:
         if isinstance(ref, MessageRef):
             return ref
-        if match := re.fullmatch(r"(-?[1-9]\d*):([1-9]\d*)", ref):
-            return MessageRef(chat_id=match[1], message_id=int(match[2]))
+        if match := re.fullmatch(r"(-?[1-9][0-9]*):([1-9][0-9]*)", ref):
+            mid = int(match[2])
+            if mid > MAX_MESSAGE_ID:
+                raise ToolError("INVALID_REFERENCE", "Message IDs must fit within 32 bits.")
+            return MessageRef(chat_id=match[1], message_id=mid)
         url = urlparse(ref)
         if (
             url.scheme not in ("https", "http")
@@ -72,28 +81,42 @@ class MessageGateway:
                 "INVALID_REFERENCE",
                 "Expected a t.me message link, chat_id:message_id, or MessageRef.",
             )
-        parts = url.path.strip("/").split("/")
+        comment_id = self._parse_comment_id(url.query)
+        cid, mid = await self._resolve_url_parts(url.path.strip("/").split("/"))
+        if comment_id is not None:
+            if cid == SERVICE_NOTIFICATIONS_ID:
+                raise ToolError(
+                    "ACCESS_DENIED",
+                    "Telegram service notifications contain login codes and are never readable.",
+                )
+            cid = await self.chats.discussion_chat(await self.chats.resolve_chat(cid))
+            mid = comment_id
+        return MessageRef(chat_id=cid, message_id=mid)
+
+    async def _resolve_url_parts(self, parts: list[str]) -> tuple[str, int]:
         if parts and parts[0] == "s":
             parts = parts[1:]
-        if len(parts) in (3, 4) and parts[0] == "c" and all(p.isdigit() for p in parts[1:]):
-            if int(parts[1]) <= 0:
-                raise ToolError("INVALID_REFERENCE", "Channel IDs must be positive.")
-            cid, mid = peer_id(types.PeerChannel(int(parts[1]))), int(parts[-1])
-        elif len(parts) in (2, 3) and all(p.isdigit() for p in parts[1:]):
+        if (
+            len(parts) in (3, 4)
+            and parts[0] == "c"
+            and is_canonical_positive_int(parts[1], maximum=MAX_CHANNEL_ID)
+            and all(is_canonical_positive_int(part) for part in parts[2:])
+        ):
+            return peer_id(types.PeerChannel(int(parts[1]))), int(parts[-1])
+        if len(parts) in (2, 3) and all(is_canonical_positive_int(part) for part in parts[1:]):
             chat = await self.chats.resolve_chat(parts[0])
-            cid, mid = chat.id, int(parts[-1])
-        else:
-            raise ToolError("INVALID_REFERENCE", "Unsupported Telegram message link.")
-        params = parse_qs(url.query)
-        if "comment" in params:
-            values = params["comment"]
-            if len(values) != 1 or not values[0].isdigit() or int(values[0]) <= 0:
-                raise ToolError("INVALID_REFERENCE", "Invalid comment ID.")
-            cid = await self.chats.discussion_chat(await self.chats.resolve_chat(cid))
-            mid = int(values[0])
-        if mid <= 0:
-            raise ToolError("INVALID_REFERENCE", "Message IDs must be positive.")
-        return MessageRef(chat_id=cid, message_id=mid)
+            return chat.id, int(parts[-1])
+        raise ToolError("INVALID_REFERENCE", "Unsupported Telegram message link.")
+
+    @staticmethod
+    def _parse_comment_id(query: str) -> int | None:
+        params = parse_qs(query)
+        if "comment" not in params:
+            return None
+        values = params["comment"]
+        if len(values) != 1 or not is_canonical_positive_int(values[0]):
+            raise ToolError("INVALID_REFERENCE", "Invalid comment ID.")
+        return int(values[0])
 
     async def message(self, ref: MessageRef) -> Message | None:
         return (await self.messages(ref.chat_id, [ref.message_id]))[ref.message_id]

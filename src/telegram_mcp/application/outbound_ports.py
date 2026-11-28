@@ -19,6 +19,7 @@ from telegram_mcp.domain.outbound import (
 )
 
 Confirm = Callable[[str], Awaitable[bool]]
+UPLOAD_TIMEOUT_SECONDS = 120
 
 
 @dataclass(frozen=True)
@@ -57,8 +58,13 @@ class OutboundPort(Protocol):
     async def action_target(self, ref: MessageRef, account: str) -> ActionSnapshot: ...
     async def draft(self, chat_id: str) -> Draft: ...
     async def save_draft(self, chat_id: str, text: str) -> None: ...
+    async def upload_file(self, chat_id: str, file: RegisteredFile, data: bytes) -> object: ...
     async def send(
-        self, operation: OutboundOperation, request: SendRequest, data: bytes | None
+        self,
+        operation: OutboundOperation,
+        request: SendRequest,
+        data: bytes | None,
+        uploaded: object | None = None,
     ) -> SendReceipt: ...
     async def callback_message(self, ref: MessageRef) -> Message: ...
     async def callback(

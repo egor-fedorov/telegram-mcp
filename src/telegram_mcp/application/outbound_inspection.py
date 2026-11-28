@@ -23,7 +23,7 @@ from telegram_mcp.domain.outbound import (
     text_digest,
 )
 from telegram_mcp.domain.policy import SERVICE_NOTIFICATIONS_ID
-from telegram_mcp.domain.references import is_canonical_chat_id
+from telegram_mcp.domain.references import is_canonical_chat_id, reject_service_chat_ref
 
 
 @dataclass(frozen=True)
@@ -47,6 +47,7 @@ class OutboundInspection:
         )
 
     async def resolve(self, chat_ref: str) -> RecipientResolution:
+        reject_service_chat_ref(chat_ref)
         account = await self.context.backend.account_id()
         chat = await self.context.chats.resolve_chat(chat_ref, refresh=True)
         if chat.id == SERVICE_NOTIFICATIONS_ID or not is_canonical_chat_id(chat.id):

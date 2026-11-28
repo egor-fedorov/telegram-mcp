@@ -7,6 +7,7 @@ from telegram_mcp.application.common import check_limit, fingerprint
 from telegram_mcp.application.ports import ChatPort, Clock, CursorPort, FolderName
 from telegram_mcp.domain.folders import require_folders, select_chats
 from telegram_mcp.domain.models import Chat, ChatPage, Folder, Scope, ToolError
+from telegram_mcp.domain.references import reject_service_chat_ref
 
 
 @dataclass
@@ -127,6 +128,7 @@ class CatalogService:
         )
 
     async def get_chat(self, chat_ref: str) -> dict[str, object]:
+        reject_service_chat_ref(chat_ref)
         access = await self.access.load(explicit=True)
         chat = await self.chats.resolve_chat(chat_ref, refresh=True)
         await access.allow_explicit(chat.id)

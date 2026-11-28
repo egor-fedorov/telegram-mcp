@@ -6,16 +6,21 @@ from typing import Any
 from telethon import functions, types
 
 from telegram_mcp.adapters.telegram.mapping import peer_id, utc
+from telegram_mcp.adapters.telegram.metadata import normalize_entities
 from telegram_mcp.adapters.telegram.runtime import TelegramRuntime
-from telegram_mcp.domain.auth_notifications import authentication_notice
-from telegram_mcp.domain.models import ToolError
+from telegram_mcp.domain.auth_notifications import authentication_notice_in
+from telegram_mcp.domain.models import ToolError, message_auth_fragments
 from telegram_mcp.domain.outbound import Draft
 
 
 def normalize_draft(chat: str, raw: Any) -> Draft:
     if raw is None or isinstance(raw, types.DraftMessageEmpty):
         return Draft(chat_id=chat, revision=hashlib.sha256(b"empty").hexdigest())
-    if authentication_notice(str(raw)):
+    fragments = message_auth_fragments(
+        text=getattr(raw, "message", None) or "",
+        entities=normalize_entities(getattr(raw, "entities", None)),
+    )
+    if authentication_notice_in(fragments):
         raise ToolError(
             "AUTH_NOTIFICATION_FILTERED", "This draft contains an authentication notice."
         )

@@ -155,6 +155,7 @@ class OperationJournal:
         recipient: RecipientBinding | None = None,
         reply_selector: str | None = None,
         reply_ref: MessageRef | None = None,
+        before_dispatch: Callable[[OutboundOperation], Awaitable[None]] | None = None,
     ) -> Receipt:
         async def prepare(op: OutboundOperation) -> tuple[bool, str]:
             await self.authorize(op)
@@ -177,7 +178,12 @@ class OperationJournal:
         if kind in ("message", "file"):
             operation.expected_text_sha256 = text_digest(payload["text"])
         return await self._run(
-            operation, prepare, confirm, dispatch, "callback" if kind == "callback" else "send"
+            operation,
+            prepare,
+            confirm,
+            dispatch,
+            "callback" if kind == "callback" else "send",
+            before_dispatch=before_dispatch,
         )
 
     def _new(
@@ -235,6 +241,7 @@ class OperationJournal:
         dispatch: Callable[[OutboundOperation], Awaitable[Receipt]],
         scope: str,
         lock: asyncio.Lock | None = None,
+        before_dispatch: Callable[[OutboundOperation], Awaitable[None]] | None = None,
     ) -> Receipt:
         async with self._lock:
             operation = await self.context.store.create_operation(initial)
@@ -243,9 +250,25 @@ class OperationJournal:
                 return replay
             self._active.add(operation.operation_id)
         try:
-            return await self._execute(operation, prepare, confirm, dispatch, scope, lock)
+            return await self._execute(
+                operation, prepare, confirm, dispatch, scope, lock, before_dispatch
+            )
         finally:
             self._active.discard(operation.operation_id)
+
+    async def _check_account(self, operation: OutboundOperation) -> None:
+        if await self.context.backend.account_id() != operation.account_id:
+            raise ToolError("ACCOUNT_CHANGED", "Account changed while confirming this action.")
+
+    async def _prepare_for_dispatch(
+        self,
+        operation: OutboundOperation,
+        before_dispatch: Callable[[OutboundOperation], Awaitable[None]] | None,
+    ) -> None:
+        await self._check_account(operation)
+        if before_dispatch is not None:
+            await before_dispatch(operation)
+            await self._check_account(operation)
 
     async def _execute(
         self,
@@ -255,6 +278,7 @@ class OperationJournal:
         dispatch: Callable[[OutboundOperation], Awaitable[Receipt]],
         scope: str,
         lock: asyncio.Lock | None,
+        before_dispatch: Callable[[OutboundOperation], Awaitable[None]] | None = None,
     ) -> Receipt:
         was_dispatched = operation.dispatched
         try:
@@ -274,10 +298,7 @@ class OperationJournal:
                     raise ToolError(
                         "CONFIRMATION_REQUIRED", "Confirmation policy changed before dispatch."
                     )
-                if await self.context.backend.account_id() != operation.account_id:
-                    raise ToolError(
-                        "ACCOUNT_CHANGED", "Account changed while confirming this action."
-                    )
+                await self._prepare_for_dispatch(operation, before_dispatch)
                 operation.dispatched = True
                 if isinstance(operation.receipt, ActionReceipt):
                     operation.receipt.error = None

@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 
 
 def parse_attachment_id(value: str) -> tuple[MessageRef, AttachmentKind]:
-    match = re.fullmatch(r"(-?[1-9]\d{0,19}):([1-9]\d{0,9}):(photo|document)", value)
+    match = re.fullmatch(r"(-?[1-9][0-9]{0,19}):([1-9][0-9]{0,9}):(photo|document)", value)
     if match is None or int(match[2]) > 2**31 - 1:
         raise ToolError(
             "INVALID_ARGUMENT", "Use an attachments[].id returned by a message-reading tool."

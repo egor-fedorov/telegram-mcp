@@ -195,6 +195,68 @@ async def test_registered_file_keeps_original_bytes_and_receipt_after_removal(tm
         assert len(env.telegram.send_calls) == 1
 
 
+async def test_file_upload_failure_or_cancel_never_marks_operation_dispatched(tmp_path):
+    path = tmp_path / "cv.pdf"
+    path.write_bytes(b"Original CV")
+    async with outbound_fixture(tmp_path) as env:
+        file = await env.service.register_file(path=str(path))
+        env.telegram.upload_error = ToolError("CONNECTION_ERROR", "Upload dropped")
+        failed = await env.service.send_file(
+            "1", file.file_id, "CV", "upload-fail", confirm=approve
+        )
+        assert failed.status == "failed" and env.telegram.send_calls == []
+        op_failed = await env.store.operation("101", "upload-fail")
+        assert op_failed is not None and not op_failed.dispatched
+
+        env.telegram.upload_error = ToolError("RATE_LIMITED", "Flood wait", 30)
+        pending = await env.service.send_file(
+            "1", file.file_id, "CV", "upload-wait", confirm=approve
+        )
+        assert pending.status == "pending" and pending.retry_at is not None
+        op_wait = await env.store.operation("101", "upload-wait")
+        assert op_wait is not None and not op_wait.dispatched and env.telegram.send_calls == []
+        env.clock.now += timedelta(seconds=31)
+
+        entered = asyncio.Event()
+
+        async def blocked_upload(chat_id, registered, data):
+            entered.set()
+            await asyncio.Event().wait()
+
+        original_upload = env.telegram.upload_file
+        env.telegram.upload_file = blocked_upload
+        task = asyncio.create_task(
+            env.service.send_file("1", file.file_id, "CV", "upload-cancel", confirm=approve)
+        )
+        await entered.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        op_cancel = await env.store.operation("101", "upload-cancel")
+        assert op_cancel is not None and not op_cancel.dispatched
+        assert op_cancel.receipt.status == "failed" and env.telegram.send_calls == []
+
+        # Failure during SendMediaRequest stays unknown; retry upload errors never downgrade it.
+        env.telegram.upload_file = original_upload
+        env.telegram.upload_error = None
+        env.telegram.send_error = ToolError("CONNECTION_ERROR", "Lost reply")
+        uncertain = await env.service.send_file(
+            "1", file.file_id, "CV", "send-uncertain", confirm=approve
+        )
+        assert uncertain.status == "unknown" and len(env.telegram.send_calls) == 1
+        random_id = env.telegram.send_calls[0][0]
+
+        env.telegram.upload_error = ToolError("CONNECTION_ERROR", "Retry upload failed")
+        still_unknown = await env.service.send_file("1", file.file_id, "CV", "send-uncertain")
+        assert still_unknown.status == "unknown" and len(env.telegram.send_calls) == 1
+
+        env.telegram.upload_error = None
+        env.telegram.send_error = None
+        recovered = await env.service.send_file("1", file.file_id, "CV", "send-uncertain")
+        assert recovered.status == "sent" and recovered.operation_id == uncertain.operation_id
+        assert [call[0] for call in env.telegram.send_calls] == [random_id, random_id]
+
+
 @pytest.mark.parametrize(
     "code", ["RATE_LIMITED", "CONNECTION_ERROR", "AUTH_REQUIRED", "ACCESS_DENIED"]
 )

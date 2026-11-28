@@ -7,6 +7,7 @@ from telegram_mcp.application.common import check_limit, fingerprint
 from telegram_mcp.application.ports import ChatPort, Clock, CursorPort, ForumPort, TopicOffset
 from telegram_mcp.application.retry import RetryState
 from telegram_mcp.domain.models import ForumTopic, Issue, Scope, ToolError, TopicPage
+from telegram_mcp.domain.references import reject_service_chat_ref
 
 
 @dataclass
@@ -127,6 +128,7 @@ class TopicService:
         chat_ref = chat_ref.strip()
         if not chat_ref:
             raise ToolError("INVALID_ARGUMENT", "chat_ref must not be empty.")
+        reject_service_chat_ref(chat_ref)
         if query is not None:
             query = query.strip()
             if not 1 <= len(query) <= 1000:

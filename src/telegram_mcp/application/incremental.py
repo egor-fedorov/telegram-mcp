@@ -21,6 +21,7 @@ from telegram_mcp.domain.archiving import ArchiveSource
 from telegram_mcp.domain.changes import ChangesResult, CheckpointState, ExportHistoryResult
 from telegram_mcp.domain.exporting import ExportPart
 from telegram_mcp.domain.models import Chat, Issue, ToolError
+from telegram_mcp.domain.references import reject_service_chat_ref
 
 
 class BudgetExhausted(Exception):
@@ -138,6 +139,8 @@ class IncrementalContext:
                 raise ToolError("INVALID_ARGUMENT", "Dates must include a timezone.")
         if date_from and date_to and date_from >= date_to:
             raise ToolError("INVALID_ARGUMENT", "date_from must be earlier than date_to.")
+        if chat_ref is not None:
+            reject_service_chat_ref(chat_ref)
         access = await self.access.load(explicit=True)
         binding = await self.backend.checkpoint_binding()
         if checkpoint is not None:

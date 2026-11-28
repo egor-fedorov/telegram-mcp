@@ -6,7 +6,7 @@ from mcp_types import TextContent
 from telegram_mcp.adapters.wire import encode
 from telegram_mcp.domain.auth_notifications import authentication_notice
 from telegram_mcp.domain.changes import Change, content_revision
-from telegram_mcp.domain.models import Entity, Message, MessageButton, ReplyMarkup
+from telegram_mcp.domain.models import Entity, Message, MessageButton, ReplyMarkup, WebPage
 from telegram_mcp.domain.text import clip
 from tests.support.fakes import BASE, msg
 
@@ -20,6 +20,19 @@ from tests.support.fakes import BASE, msg
         "Код подтверждения: 12\u200b34\u200b56",
         "Sign-in link: https://example.test/login?token=abcdefghi",
         "Войти: https://example.test/?login_token=abcdefghi",
+        "Your OTP: 482910",
+        "2FA code: 482910",
+        "MFA code 482910",
+        "Confirmation code: 482910",
+        "One-time passcode: 482910",
+        "Security PIN: 4829",
+        "123456 is your verification code",
+        "123456 — код подтверждения",
+        "СМС-код: 482910",
+        "Код из СМС: 482910",
+        "Код доступа: 482910",
+        "Код безопасности: 482910",
+        "Your login code is 2026",
     ],
 )
 def test_authentication_notice_requires_context_and_credential(text):
@@ -40,11 +53,47 @@ def test_authentication_notice_requires_context_and_credential(text):
         "123456",
         "Join https://example.test/?code=123456",
         "Код региона 1234",
+        "In 2026 we updated our security code review process.",
+        "How to build a login link in 2026",
+        "Ссылка на авторизацию в новом релизе 2026 года",
+        "Our authentication code listens on port 8080",
+        "Erlang/OTP 2026 release notes",
+        "Read our login code design note. " + ("details " * 20) + "Total 5000.",
     ],
 )
 def test_ordinary_posts_and_links_are_not_filtered(text):
     assert not authentication_notice(text)
     assert msg("2", 1, text).text == text
+
+
+def test_metadata_numbers_do_not_trigger_false_positive_filtering():
+    ordinary = msg("2", 1, "Read our security code checklist").model_copy(
+        update={
+            "entities": [Entity(type="MessageEntityBold", offset=1024, length=12)],
+            "web_page": WebPage(
+                status="pending",
+                id="12345",
+                url="https://example.test/docs",
+                pending_until=BASE,
+            ),
+        }
+    )
+    validated = Message.model_validate(ordinary.model_dump())
+    assert validated.omission_reason is None
+    assert validated.text == "Read our security code checklist"
+
+    secret_preview = ordinary.model_copy(
+        update={
+            "text": "Sign in to your account",
+            "web_page": WebPage(
+                status="available",
+                url="https://example.test/auth?login_token=abcdefghi",
+            ),
+        }
+    )
+    filtered = Message.model_validate(secret_preview.model_dump())
+    assert filtered.omission_reason == "AUTH_NOTIFICATION_FILTERED"
+    assert filtered.web_page is None
 
 
 def test_credential_in_buttons_is_filtered_before_slicing_and_wire_delivery():

@@ -245,6 +245,74 @@ class ReplyMarkup(Model):
     rows: list[list[MessageButton]] = Field(default_factory=list)
 
 
+def _entity_fragments(entities: list[Entity] | None) -> list[str]:
+    parts: list[str] = []
+    for entity in entities or ():
+        if entity.url:
+            parts.append(entity.url)
+        if entity.old_text:
+            parts.append(entity.old_text)
+    return parts
+
+
+def _webpage_fragments(web_page: WebPage | None) -> list[str]:
+    if web_page is None:
+        return []
+    values = (
+        web_page.url,
+        web_page.display_url,
+        web_page.site_name,
+        web_page.title,
+        web_page.description,
+        web_page.author,
+    )
+    return [value for value in values if value]
+
+
+def _markup_fragments(reply_markup: ReplyMarkup | None) -> list[str]:
+    if reply_markup is None:
+        return []
+    parts: list[str] = []
+    for row in reply_markup.rows:
+        for button in row:
+            parts.append(button.text)
+            if button.url:
+                parts.append(button.url)
+    return parts
+
+
+def _poll_fragments(poll: PollData | None) -> list[str]:
+    if poll is None:
+        return []
+    parts = [poll.question.text, *_entity_fragments(poll.question.entities)]
+    for answer in poll.answers:
+        parts.append(answer.text.text)
+        parts.extend(_entity_fragments(answer.text.entities))
+    if poll.results is not None and poll.results.solution is not None:
+        parts.append(poll.results.solution.text)
+        parts.extend(_entity_fragments(poll.results.solution.entities))
+    return parts
+
+
+def message_auth_fragments(
+    *,
+    text: str = "",
+    entities: list[Entity] | None = None,
+    web_page: WebPage | None = None,
+    reply_markup: ReplyMarkup | None = None,
+    poll: PollData | None = None,
+) -> list[str]:
+    """Extract only user-visible text and URLs for authentication-notice filtering."""
+    parts = [
+        text,
+        *_entity_fragments(entities),
+        *_webpage_fragments(web_page),
+        *_markup_fragments(reply_markup),
+        *_poll_fragments(poll),
+    ]
+    return [part for part in parts if part]
+
+
 class Message(Model):
     message_ref: MessageRef
     chat: Chat
@@ -281,14 +349,16 @@ class Message(Model):
     @model_validator(mode="after")
     def filter_authentication_notice(self) -> Self:
         # Also runs when reopening persisted batches. No credential-derived hash survives.
-        fields = (
-            self.text,
-            str(self.entities),
-            str(self.web_page),
-            str(self.reply_markup),
-            str(self.poll),
+        fragments = message_auth_fragments(
+            text=self.text,
+            entities=self.entities,
+            web_page=self.web_page,
+            reply_markup=self.reply_markup,
+            poll=self.poll,
         )
-        if self.omission_reason or authentication_notice("\n".join(fields)):
+        if self.omission_reason or (
+            bool(fragments) and authentication_notice("\n".join(fragments))
+        ):
             safe = {"message_ref", "chat", "sent_at", "outgoing", "omission_reason"}
             for name, field in type(self).model_fields.items():
                 if name not in safe:
