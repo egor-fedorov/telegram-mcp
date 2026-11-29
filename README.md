@@ -15,14 +15,14 @@ Use your own Telegram account to read selected chats, monitor folders, and colle
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then run:
 
 ```sh
-uv tool install --python 3.12 telegram-context-mcp==0.9.0
+uv tool install --python 3.12 telegram-context-mcp==0.10.0
 telegram-mcp --version
 telegram-mcp login
 telegram-mcp configure
 telegram-mcp status
 ```
 
-These examples target version 0.9.0; check [PyPI](https://pypi.org/project/telegram-context-mcp/)
+These examples target version 0.10.0; check [PyPI](https://pypi.org/project/telegram-context-mcp/)
 for published versions. Use the [source setup](#run-from-source) for unreleased revisions.
 Upgrading from 0.3? Read the [migration guide](https://github.com/egor-fedorov/telegram-mcp/blob/main/docs/migration-0.4.md),
 then restart the server and refresh your client's tool schemas.
@@ -44,7 +44,7 @@ The package name is **`telegram-context-mcp`**; the executable is **`telegram-mc
 You can also run a pinned version without installing a persistent command:
 
 ```sh
-uvx --python 3.12 --from telegram-context-mcp==0.9.0 telegram-mcp --version
+uvx --python 3.12 --from telegram-context-mcp==0.10.0 telegram-mcp --version
 ```
 
 The server is listed in the official MCP Registry as
@@ -66,7 +66,7 @@ telegram-mcp serve --transport http
 
 Connect your client using the [client guide](https://github.com/egor-fedorov/telegram-mcp/blob/main/docs/clients.md). Ask it to call `get_status`, then try “List my permitted folders and show the latest post from my test channel, with its source link.” An empty folder list also works with a directly allowed chat.
 
-For PDF/DOCX text, install `'telegram-context-mcp[extraction]==0.9.0'` in the session-owning server and enable attachment downloads. [Extraction guide](https://github.com/egor-fedorov/telegram-mcp/blob/main/docs/usage.md#extract-pdf-or-docx-text)
+For PDF/DOCX text, install `'telegram-context-mcp[extraction]==0.10.0'` in the session-owning server and enable attachment downloads. [Extraction guide](https://github.com/egor-fedorov/telegram-mcp/blob/main/docs/usage.md#extract-pdf-or-docx-text)
 
 For startup at login on Linux, macOS or Windows, install the [user-service template](https://github.com/egor-fedorov/telegram-mcp/blob/main/docs/autostart.md) for your platform.
 
@@ -226,6 +226,7 @@ covers recipient policies, send inspection, Windows storage repair and publicati
 The [0.8.1 validation record](https://github.com/egor-fedorov/telegram-mcp/blob/main/docs/validation-0.8.1.md)
 covers the selected-source download, bundle audit and published artifacts.
 The [0.9.0 validation record](https://github.com/egor-fedorov/telegram-mcp/blob/main/docs/validation-0.9.0.md) covers message edits, deletion visibility and button URL search.
+The [0.10.0 validation record](https://github.com/egor-fedorov/telegram-mcp/blob/main/docs/validation-0.10.0.md) covers capability-specific tool listings, selected-source retrieval and document extraction.
 
 The code is [MIT licensed](https://github.com/egor-fedorov/telegram-mcp/blob/main/LICENSE).
 This does not grant rights to Telegram content. Secret chats are unsupported; attachment
