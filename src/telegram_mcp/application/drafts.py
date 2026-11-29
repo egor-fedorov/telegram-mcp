@@ -166,27 +166,83 @@ class DraftService:
                 )
             await self.context.check_cooldown(account, f"draft:{chat.id}")
             previous = await self._previous_snapshot(account, latest)
-            # Retain the previous snapshot before dispatch, but do not claim ownership yet.
-            await self.context.store.save_draft(account, latest, previous)
-            try:
-                await self.context.backend.save_draft(chat.id, text)
-            except ToolError as exc:
-                if exc.code == "RATE_LIMITED" and exc.retry_after:
-                    await self.context.store.set_cooldown(
-                        account,
-                        exc.scope or "account",
-                        self.context.clock.utc_now() + timedelta(seconds=exc.retry_after),
-                    )
-                raise
-            observed = await self.context.backend.draft(chat.id)
-            if observed.text != text or observed.has_media:
+            return await self._save(account, latest, previous, text, owned=True)
+
+    async def restore(
+        self, chat_id: str, expected_revision: str | None, *, apply: bool
+    ) -> dict[str, object]:
+        if not is_canonical_chat_id(chat_id):
+            raise ToolError("INVALID_ARGUMENT", "Use a canonical numeric chat ID.")
+        chat = await self.context.recipient(chat_id, "allow_drafts")
+        account = await self.context.backend.account_id()
+        async with self._chat_lock(chat.id):
+            current = await self._get(account, chat.id)
+            previous = await self.context.store.previous_draft(account, chat.id)
+            if previous is None or previous.chat_id != chat.id:
                 raise ToolError(
-                    "DRAFT_CONFLICT",
-                    "The observed draft differs from the requested draft. Read it again.",
+                    "DRAFT_UNAVAILABLE", "No saved previous draft for this account and chat."
                 )
-            observed.owned = True
-            await self.context.store.save_draft(account, observed, previous)
-            return observed
+            if (
+                not previous.supported
+                or previous.has_media
+                or previous.media_identity is not None
+                or previous.file
+                or (previous.exists and "supported" not in previous.model_fields_set)
+            ):
+                raise ToolError(
+                    "DRAFT_UNSUPPORTED", "Only a previous plain-text draft can be restored."
+                )
+            result = {
+                "applied": False,
+                "current": current.model_dump(mode="json"),
+                "previous": previous.model_dump(mode="json"),
+            }
+            if not apply:
+                return result
+            if not expected_revision or not current.owned:
+                raise ToolError(
+                    "DRAFT_CONFLICT", "Restore requires the unchanged MCP-owned replacement."
+                )
+            if previous.text:
+                check_text(previous.text)
+            self._check(current, expected_revision)
+            await self.context.recipient(chat.id, "allow_drafts")
+            if await self.context.backend.account_id() != account:
+                raise ToolError("ACCOUNT_CHANGED", "Account changed before restoring the draft.")
+            await self.context.check_cooldown(account, f"draft:{chat.id}")
+            latest = await self._get(account, chat.id)
+            self._check(latest, expected_revision)
+            if not latest.owned:
+                raise ToolError("DRAFT_CONFLICT", "The replacement is no longer MCP-owned.")
+            observed = await self._save(
+                account, latest, previous, previous.text, owned=previous.owned
+            )
+            return {"applied": True, "restored": observed.model_dump(mode="json")}
+
+    async def _save(
+        self, account: str, latest: Draft, previous: Draft, text: str, *, owned: bool
+    ) -> Draft:
+        # Retain the previous snapshot before dispatch, but do not claim ownership yet.
+        await self.context.store.save_draft(account, latest, previous)
+        try:
+            await self.context.backend.save_draft(latest.chat_id, text)
+        except ToolError as exc:
+            if exc.code == "RATE_LIMITED" and exc.retry_after:
+                await self.context.store.set_cooldown(
+                    account,
+                    exc.scope or "account",
+                    self.context.clock.utc_now() + timedelta(seconds=exc.retry_after),
+                )
+            raise
+        observed = await self.context.backend.draft(latest.chat_id)
+        if observed.text != text or observed.has_media or not observed.supported:
+            raise ToolError(
+                "DRAFT_CONFLICT",
+                "The observed draft differs from the requested draft. Read it again.",
+            )
+        observed.owned = owned
+        await self.context.store.save_draft(account, observed, previous)
+        return observed
 
     async def _previous_snapshot(self, account: str, latest: Draft) -> Draft:
         if not latest.owned:

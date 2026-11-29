@@ -46,7 +46,7 @@ def test_page_and_text_budgets_publish_no_partial_document(monkeypatch) -> None:
 
 def test_docx_unicode_is_read_without_page_numbers() -> None:
     result = parsers.extract_document(docx_bytes())
-    assert result.text == "Résumé 😀\nПривет 世界\n"
+    assert result.text == "Résumé 😀\nПривет 世界\n"  # noqa: RUF001 - intentional Unicode input
     assert result.format == "docx" and result.page_count is None and result.page_spans == []
 
 

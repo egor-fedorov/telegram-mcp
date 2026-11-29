@@ -230,7 +230,7 @@ class _ManagedClient:
                 self._task.cancel()
                 with suppress(BaseException):
                     await self._task
-            except BaseException:
+            except BaseException:  # noqa: S110 - preserve the active exception during cleanup
                 pass
 
 
@@ -349,7 +349,7 @@ class _BridgeClients:
 
     @property
     def initial_client(self) -> Client:
-        assert self._initial_client is not None
+        assert self._initial_client is not None  # noqa: S101
         return self._initial_client
 
     @property
@@ -404,7 +404,7 @@ class _BridgeClients:
             await managed.close()
 
     async def _get_slot(self, supports: bool) -> tuple[_ConfirmationSlot, int]:
-        assert self._confirmation_factory is not None
+        assert self._confirmation_factory is not None  # noqa: S101
         async with self._lock:
             if self._closed:
                 raise unavailable()
@@ -460,7 +460,7 @@ class _BridgeClients:
     async def _call_confirmed(
         self, context: Any, params: CallToolRequestParams
     ) -> CallToolResult | InputRequiredResult:
-        assert self._confirmation_factory is not None
+        assert self._confirmation_factory is not None  # noqa: S101
         supports = _supports_elicitation(context)
         slot, generation = await self._get_slot(supports)
         needs_borrow = supports and params.name in _ELICIT_TOOLS

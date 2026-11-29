@@ -109,11 +109,13 @@ class MessageSearch:
             and boundary is not None
             and (
                 oldest
-                or not request.query
-                and (
-                    not isinstance(selected_filter, types.InputMessagesFilterEmpty)
-                    or filters.direction != "all"
-                    or filters.include_button_urls
+                or (
+                    not request.query
+                    and (
+                        not isinstance(selected_filter, types.InputMessagesFilterEmpty)
+                        or filters.direction != "all"
+                        or filters.include_button_urls
+                    )
                 )
             )
         ):
@@ -441,7 +443,7 @@ def global_row(raw: Any) -> tuple[int, Any, datetime]:
             "PAGINATION_INCOMPLETE",
             "Telegram returned a global search row without a usable position.",
         )
-    assert mid is not None
+    assert mid is not None  # noqa: S101
     return mid, raw_peer, date
 
 

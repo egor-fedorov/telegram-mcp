@@ -66,8 +66,7 @@ class AlbumWindowReader:
         # A short slice can omit restricted messages; it does not prove a history boundary.
         exhausted = not issues.items and (
             not raw_messages
-            or isinstance(response, types.messages.Messages)
-            and len(raw_messages) < limit
+            or (isinstance(response, types.messages.Messages) and len(raw_messages) < limit)
         )
         return HistoryWindow(output, min(len(raw_messages), limit), exhausted, issues.items)
 

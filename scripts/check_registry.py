@@ -8,7 +8,7 @@ import tomllib
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 from urllib.request import urlopen
 
 SERVER_NAME = "io.github.egor-fedorov/telegram-mcp"
@@ -21,7 +21,9 @@ def ownership_marker(description: str) -> bool:
     return re.findall(r"mcp-name:\s+([^\s<>]+)", description) == [SERVER_NAME]
 
 
-def validate_manifest(server: dict[str, Any], project: dict[str, Any], readme: str) -> None:
+def validate_manifest(
+    server: dict[str, Any], project: dict[str, Any], readme: str, *, tagged: bool = False
+) -> None:
     """Validate this project's fixed launch contract, beyond upstream schema checks."""
     fields = {
         "$schema",
@@ -54,13 +56,31 @@ def validate_manifest(server: dict[str, Any], project: dict[str, Any], readme: s
     minimum = re.match(r">=(\d+\.\d+)(?:,|$)", project["requires-python"])
     if minimum is None:
         raise ValueError("Cannot determine the minimum Python version from requires-python.")
+    classifiers = project["classifiers"]
+    minors = sorted(
+        int(c.rsplit(".", 1)[1])
+        for c in classifiers
+        if re.fullmatch(r"Programming Language :: Python :: 3\.\d+", c)
+    )
+    if (
+        not minors
+        or minors != list(range(minors[0], minors[-1] + 1))
+        or minimum[1] != f"3.{minors[0]}"
+    ):
+        raise ValueError("Declare a contiguous tested Python range starting at requires-python.")
+    requested = f">={minimum[1]},<3.{minors[-1] + 1}"
+    if tagged and tuple(map(int, version.split("."))) <= (0, 9, 0):
+        if server["packages"][0].get("runtimeArguments") == [
+            {"type": "named", "name": "--python", "value": minimum[1]}
+        ]:
+            requested = minimum[1]
     package = {
         "registryType": "pypi",
         "registryBaseUrl": "https://pypi.org",
         "identifier": project["name"],
         "version": version,
         "runtimeHint": "uvx",
-        "runtimeArguments": [{"type": "named", "name": "--python", "value": minimum[1]}],
+        "runtimeArguments": [{"type": "named", "name": "--python", "value": requested}],
         "packageArguments": [{"type": "positional", "value": "serve"}],
         "transport": {"type": "stdio"},
     }
@@ -106,7 +126,7 @@ def load_manifest(repo: Path, tag: str | None = None, *, sync: bool = False) -> 
             raise ValueError("Cannot synchronize immutable tagged metadata.")
         server["version"] = project["version"]
         server["packages"][0]["version"] = project["version"]
-    validate_manifest(server, project, read("README.md"))
+    validate_manifest(server, project, read("README.md"), tagged=tag is not None)
     if sync:
         write_manifest(repo / "server.json", server)
     return server
@@ -117,8 +137,10 @@ def write_manifest(path: Path, server: dict[str, Any]) -> None:
 
 
 def fetch_json(url: str, *, missing_ok: bool = False) -> dict[str, Any] | None:
+    if urlsplit(url).scheme != "https":
+        raise ValueError("Unexpected metadata endpoint.")
     try:
-        with urlopen(url, timeout=30) as response:
+        with urlopen(url, timeout=30) as response:  # noqa: S310 - HTTPS metadata endpoints checked above
             raw = response.read(2 * 1024 * 1024 + 1)
     except HTTPError as exc:
         if missing_ok and exc.code == 404:

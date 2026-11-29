@@ -335,7 +335,7 @@ class OutboundStore:
                 chunk = unique[start : start + PRUNE_BATCH_SIZE]
                 placeholders = ",".join("?" for _ in chunk)
                 rows = db.execute(
-                    f"SELECT chat, value FROM drafts WHERE account=? AND chat IN ({placeholders})",
+                    f"SELECT chat, value FROM drafts WHERE account=? AND chat IN ({placeholders})",  # noqa: S608 - fixed SQL fragments, values bound separately
                     (account, *chunk),
                 ).fetchall()
                 for chat, raw in rows:
@@ -427,7 +427,7 @@ class OutboundStore:
             if limit is not None:
                 params.append(limit)
             rows = db.execute(
-                f"SELECT id, kind, status, chat_id, dispatched, value FROM operations "
+                f"SELECT id, kind, status, chat_id, dispatched, value FROM operations "  # noqa: S608 - fixed SQL fragments, values bound separately
                 f"{where}ORDER BY rowid DESC {tail}",
                 params,
             ).fetchall()

@@ -69,7 +69,7 @@ class MessageActions:
                 )
             ref = receipt.message_ref
         else:
-            assert message_ref is not None
+            assert message_ref is not None  # noqa: S101
             ref = await self.messages.resolve_message(message_ref)
         if not is_canonical_chat_id(ref.chat_id) or ref.chat_id == SERVICE_NOTIFICATIONS_ID:
             raise ToolError("ACCESS_DENIED", "Telegram service notifications are inaccessible.")
@@ -144,7 +144,7 @@ class MessageActions:
             await self.journal.record_cooldown(selection.account, exc)
             raise
         msg = snapshot.message
-        assert msg.revision
+        assert msg.revision  # noqa: S101
         return ActionPreview(
             message_ref=selection.ref,
             source_operation_id=selection.source,
@@ -197,7 +197,7 @@ class MessageActions:
             selected.account, selected.ref.chat_id, kind, key, identity
         )
         if replay is not None:
-            assert isinstance(replay, ActionReceipt)
+            assert isinstance(replay, ActionReceipt)  # noqa: S101
             return replay
         await self.context.check_cooldown(
             selected.account, f"message_action:{selected.ref.chat_id}"

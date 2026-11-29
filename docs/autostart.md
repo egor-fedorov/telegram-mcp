@@ -1,6 +1,10 @@
-# Shared HTTP server autostart on Linux
+# Shared HTTP server autostart
 
 [Quickstart](../README.md) · [Clients](clients.md) · [Configuration](configuration.md)
+
+Choose [Linux systemd](#linux-systemd), [macOS launchd](#macos-launchagent) or [Windows Task Scheduler](#windows-task-scheduler) for the computer that owns the Telegram session.
+
+## Linux systemd
 
 The optional [systemd user unit](../contrib/systemd/telegram-mcp.service) starts one
 shared HTTP server when your user manager starts, normally at login. Clients keep
@@ -9,8 +13,7 @@ This starts the server; it does not schedule subscription polling.
 
 This guide requires Linux with a working user systemd manager. It does not enable
 linger or arrange startup before login. Without linger, the manager may stop after
-your last login session ends. macOS launchd and Windows Task Scheduler setup remain
-separate work; the server itself still supports those operating systems.
+your last login session ends.
 
 ## Install and enable
 
@@ -195,3 +198,39 @@ distributions have not been validated.
 
 References: [systemd service lifecycle](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html),
 [uv tool installation](https://docs.astral.sh/uv/concepts/tools/).
+
+## macOS LaunchAgent
+
+Install the CLI with `uv tool install telegram-context-mcp` and complete login in a terminal. Stop any existing owner of the session. From the checkout, install the [LaunchAgent template](../contrib/launchd/io.github.egor-fedorov.telegram-mcp.plist) for your logged-in user. Set `config` to the same absolute TOML path used by your client.
+
+```sh
+label=io.github.egor-fedorov.telegram-mcp
+agent="$HOME/Library/LaunchAgents/$label.plist"
+config="$HOME/Library/Application Support/telegram-mcp/config.toml"
+mkdir -p "$HOME/Library/LaunchAgents"
+install -d -m 700 "$HOME/Library/Logs/telegram-mcp"
+install -m 600 "contrib/launchd/$label.plist" "$agent"
+plutil -replace ProgramArguments.0 -string "$(uv tool dir --bin)/telegram-mcp" "$agent"
+plutil -replace ProgramArguments.2 -string "$config" "$agent"
+plutil -replace StandardErrorPath -string "$HOME/Library/Logs/telegram-mcp/server.log" "$agent"
+plutil -lint "$agent"
+launchctl bootstrap "gui/$(id -u)" "$agent"
+launchctl print "gui/$(id -u)/$label"
+```
+
+Check `get_status` through your client and inspect `~/Library/Logs/telegram-mcp/server.log` for startup failures. To update, stop the agent with `launchctl bootout "gui/$(id -u)/$label"`, update the installed CLI including your chosen extras, then repeat the bootstrap command. To uninstall autostart, boot out the agent and remove its installed plist. [Apple Launch Agents](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html)
+
+## Windows Task Scheduler
+
+Install the CLI with `uv tool install telegram-context-mcp`, then complete login and stop the existing server. In a regular PowerShell terminal, use your installed executable and the same absolute configuration path you pass to `connect`. The [task template](../contrib/windows/telegram-mcp-task.ps1) previews the current user's task definition. Add `-Install` to register it.
+
+```powershell
+$exe = Join-Path (uv tool dir --bin) 'telegram-mcp.exe'
+$config = Read-Host 'Full path to your telegram-mcp config.toml'
+.\contrib\windows\telegram-mcp-task.ps1 -Executable $exe -ConfigFile $config
+.\contrib\windows\telegram-mcp-task.ps1 -Executable $exe -ConfigFile $config -Install
+Start-ScheduledTask -TaskName telegram-mcp
+Get-ScheduledTaskInfo -TaskName telegram-mcp
+```
+
+The task runs with your interactive account at logon and ordinary user privileges. Check `get_status` through the client. For startup errors, inspect Task Scheduler history or stop the task and run the same executable and arguments in the terminal. Use `Stop-ScheduledTask -TaskName telegram-mcp` before upgrading the installed CLI with its chosen extras, then start the task again. To remove autostart, stop the task and run `Unregister-ScheduledTask -TaskName telegram-mcp`. [Microsoft task principals](https://learn.microsoft.com/en-us/powershell/module/scheduledtasks/new-scheduledtaskprincipal)

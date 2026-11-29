@@ -10,6 +10,10 @@ are preserved in [docs/specs](docs/specs/README.md); current behavior is describ
 [usage](docs/usage.md) and [configuration](docs/configuration.md). Future milestones
 need a concrete contract before implementation; no delivery dates are assigned.
 
+### Operator tooling after 0.9.0
+
+Capability-specific tool registration, local configuration editing, watch maintenance, draft recovery and optional outbound auditing are implemented. CI measures branch coverage, audits the distributed MCPB lock and checks platform-specific startup templates. See [operator commands](docs/configuration.md#local-operator-commands) and [autostart](docs/autostart.md).
+
 ### 0.8.1 maintenance and subsequent work
 
 The patch scopes folder metadata to read permissions, rechecks the source before

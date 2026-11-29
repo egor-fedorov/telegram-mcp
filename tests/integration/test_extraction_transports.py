@@ -48,7 +48,7 @@ async def read_document(client: Client, *, recovered_pdf: bool = False) -> None:
             "text_offset": data["next_text_offset"],
             "text_limit": 5,
         }
-    assert "".join(parts) == ("First\n\n\n\nLast" if recovered_pdf else "Résumé 😀\nПривет 世界\n")
+    assert "".join(parts) == ("First\n\n\n\nLast" if recovered_pdf else "Résumé 😀\nПривет 世界\n")  # noqa: RUF001 - intentional Unicode input
     invalid = await client.call_tool(
         "extract_attachment_text", {"extraction_id": identity, "text_offset": 10000}
     )

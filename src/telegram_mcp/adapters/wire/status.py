@@ -34,6 +34,7 @@ class Status(TypedDict):
     connected: bool
     error: NotRequired[Issue]
     mode: Literal["read_only", "read_write"]
+    allow_outbound_inspection: bool
     allow_drafts: bool
     allow_send_messages: bool
     allow_send_files: bool

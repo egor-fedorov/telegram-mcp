@@ -77,7 +77,7 @@ class AttachmentService:
             self._enabled()
             if not self.retry.ready(self.clock):
                 issue = self.retry.current_issue(self.clock)
-                assert issue is not None
+                assert issue is not None  # noqa: S101
                 raise ToolError(issue.code, issue.message, issue.retry_after_seconds)
             try:
                 async with asyncio.timeout(DOWNLOAD_TIMEOUT_SECONDS):

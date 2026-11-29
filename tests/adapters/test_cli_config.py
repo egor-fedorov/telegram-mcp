@@ -82,7 +82,7 @@ def test_io_error_identifies_operation_without_raw_exception(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = tmp_path / "config.toml"
-    monkeypatch.setattr(Path, "read_text", Mock(side_effect=PermissionError("sensitive-value")))
+    monkeypatch.setattr(Path, "read_bytes", Mock(side_effect=PermissionError("sensitive-value")))
     with pytest.raises(ToolError, match="Cannot read configuration") as caught:
         load_settings(path)
     assert str(path) in str(caught.value) and "permission denied" in str(caught.value)
@@ -100,7 +100,7 @@ def test_failed_atomic_replace_preserves_existing_config(
         save_settings(Settings(), path)
     assert "sensitive-value" not in str(caught.value)
     assert path.read_text(encoding="utf-8") == original
-    assert list(tmp_path.iterdir()) == [path]
+    assert set(tmp_path.iterdir()) == {path, Path(str(path) + ".lock")}
 
 
 def test_config_roundtrip_uses_utf8_and_expands_shared_server_paths(tmp_path: Path) -> None:
@@ -126,7 +126,7 @@ async def test_configure_all_chats_is_explicit_and_preserves_input_object(
 ) -> None:
     settings = Settings(allow_all_chats=initial, allowed_chat_ids=["1"])
     backend = FakeBackend()
-    replies = iter(["", "", "", "", answer, ""])
+    replies = iter(["", "", "", "", answer, "", "y"])
     monkeypatch.setattr("telegram_mcp.adapters.cli.sys.stdin.isatty", lambda: True)
     monkeypatch.setattr("builtins.input", lambda _: next(replies))
     path = tmp_path / "config.toml"
@@ -278,7 +278,7 @@ async def test_configure_download_permission_is_independent(
         archive_directory=tmp_path / "archive",
         mcp_schema_mode="full",
     )
-    replies = iter(["", "", "", "", "", answer])
+    replies = iter(["", "", "", "", "", answer, "y"])
     monkeypatch.setattr("telegram_mcp.adapters.cli.sys.stdin.isatty", lambda: True)
     monkeypatch.setattr("builtins.input", lambda _: next(replies))
     path = tmp_path / "config.toml"
@@ -319,7 +319,7 @@ async def test_configure_public_channel_opt_in(
     monkeypatch.setattr("telegram_mcp.adapters.cli.sys.stdin.isatty", lambda: True)
     reading = setting == "allow_public_channel_reads"
     prompt_answers = [*answers, ""] if reading else ["", *answers]
-    replies = iter(["", "", *prompt_answers, "", ""])
+    replies = iter(["", "", *prompt_answers, "", "", "y"])
     monkeypatch.setattr("builtins.input", lambda _: next(replies))
     settings = Settings(
         allowed_chat_ids=["1"],

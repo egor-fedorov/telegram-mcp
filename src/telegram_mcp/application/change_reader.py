@@ -218,7 +218,7 @@ async def read_forward(
     accept handles each observation and returns False to stop before consuming it.
     Returns False when accept stopped the batch, True otherwise.
     """
-    assert state.upper_id is not None
+    assert state.upper_id is not None  # noqa: S101
     if state.position >= state.upper_id:
         state.phase = done
         return True

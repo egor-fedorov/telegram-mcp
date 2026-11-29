@@ -45,14 +45,14 @@ class ExtractionService:
                 raise ToolError("DOCUMENT_UNSUPPORTED", "Select a PDF or DOCX document attachment.")
         self._enabled()
         task = asyncio.current_task()
-        assert task is not None
+        assert task is not None  # noqa: S101
         self._active.add(task)
         waiting = False
         try:
             async with asyncio.timeout(EXTRACTION_TIMEOUT_SECONDS):
                 if extraction_id is not None:
                     return await self._read(extraction_id, text_offset, text_limit)
-                assert attachment_id is not None
+                assert attachment_id is not None  # noqa: S101
                 waiting = True
                 async with self._slot:
                     waiting = False

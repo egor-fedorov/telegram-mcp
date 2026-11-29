@@ -7,37 +7,26 @@ from typing import Literal
 from telegram_mcp.application.access import AccessFactory
 from telegram_mcp.application.archive_ports import ArchivePort
 from telegram_mcp.application.attachment_ports import (
-    DOWNLOAD_TTL_SECONDS,
-    MAX_ATTACHMENT_BYTES,
-    MAX_DOWNLOAD_BYTES,
-    MAX_DOWNLOAD_FILES,
     DownloadStorePort,
 )
 from telegram_mcp.application.attachments import AttachmentService
-from telegram_mcp.application.callbacks import CallbackService
+from telegram_mcp.application.audit import AuditSink
 from telegram_mcp.application.catalog import CatalogService
 from telegram_mcp.application.change_ports import CheckpointStorePort, ExportStorePort
 from telegram_mcp.application.changes import ChangesService
 from telegram_mcp.application.discovery import DiscoveryService
-from telegram_mcp.application.drafts import DraftService
 from telegram_mcp.application.extraction import ExtractionService
 from telegram_mcp.application.extraction_ports import DocumentParserPort, ExtractionStorePort
-from telegram_mcp.application.files import FileService
 from telegram_mcp.application.global_search import GlobalSearchPager
 from telegram_mcp.application.history_export import HistoryExportService
 from telegram_mcp.application.incremental import IncrementalContext, run_store
-from telegram_mcp.application.message_actions import MessageActions
 from telegram_mcp.application.message_pager import MessagePager
 from telegram_mcp.application.messages import MessageReader
-from telegram_mcp.application.outbound_access import OutboundContext
-from telegram_mcp.application.outbound_inspection import OutboundInspection
-from telegram_mcp.application.outbound_journal import OperationJournal
 from telegram_mcp.application.outbound_ports import (
-    Confirm,
-    OperationFilter,
     OutboundPort,
     OutboundStorePort,
 )
+from telegram_mcp.application.outbound_service import OutboundService
 from telegram_mcp.application.ports import (
     Backend,
     Clock,
@@ -50,7 +39,7 @@ from telegram_mcp.application.ports import (
 from telegram_mcp.application.progressive_search import ProgressivePager
 from telegram_mcp.application.queries import QueryService
 from telegram_mcp.application.query_preparation import QueryPreparation
-from telegram_mcp.application.sending import SendService
+from telegram_mcp.application.status import policy_status
 from telegram_mcp.application.topics import TopicPager, TopicService
 from telegram_mcp.application.watch_ports import WatchStorePort
 from telegram_mcp.application.watches import WatchService
@@ -61,7 +50,6 @@ from telegram_mcp.domain.changes import (
     ExportHistoryResult,
 )
 from telegram_mcp.domain.extraction import ExtractionResult
-from telegram_mcp.domain.message_actions import ActionPreview, ActionReceipt, Visibility
 from telegram_mcp.domain.models import (
     AlbumResult,
     ChatPage,
@@ -77,17 +65,6 @@ from telegram_mcp.domain.models import (
     TopicPage,
 )
 from telegram_mcp.domain.outbound import (
-    CallbackReceipt,
-    Draft,
-    DraftList,
-    FileList,
-    JournalState,
-    OperationKind,
-    OperationPage,
-    RecipientResolution,
-    RegisteredFile,
-    SendReceipt,
-    SendVerification,
     WritePolicy,
 )
 from telegram_mcp.domain.watches import (
@@ -103,24 +80,7 @@ _WRITE_DENIAL_CODES = frozenset(
 )
 
 
-def _merge_cooldowns(*groups: object) -> list[dict[str, object]]:
-    merged: dict[str, int] = {}
-    for group in groups:
-        if not isinstance(group, list):
-            continue
-        for entry in group:
-            if not isinstance(entry, dict):
-                continue
-            scope = entry.get("scope")
-            retry = entry.get("retry_after_seconds")
-            if isinstance(scope, str) and type(retry) is int and retry > 0:
-                merged[scope] = max(merged.get(scope, 0), retry)
-    return [
-        {"scope": scope, "retry_after_seconds": retry} for scope, retry in sorted(merged.items())
-    ]
-
-
-class Service:
+class Service(OutboundService):
     def __init__(
         self,
         backend: Backend,
@@ -138,14 +98,13 @@ class Service:
         write_policy: Callable[[], WritePolicy] = WritePolicy,
         outbound_backend: OutboundPort | None = None,
         outbound_store: OutboundStorePort | None = None,
+        audit: AuditSink | None = None,
     ):
         self._runtime: RuntimePort = backend
         self._policies = policy_provider
         self._limits = limits
         self._clock = clock
         self._archive = archive
-        self._write_policy = write_policy
-        self._outbound_store = outbound_store
         access = AccessFactory(backend, policy_provider)
         self._incremental = IncrementalContext(
             backend=backend,
@@ -177,181 +136,16 @@ class Service:
             backend, access, cursors, clock, TopicPager(backend, cursors, clock)
         )
         self._messages = MessageReader(backend, backend, access, self._queries, limits)
-        self._outbound: OutboundContext | None = None
-        if outbound_backend is not None and outbound_store is not None:
-            self._outbound = OutboundContext(
-                outbound_backend, outbound_store, access, backend, write_policy, clock
-            )
-            self._files = FileService(self._outbound, self._attachments)
-            self._drafts = DraftService(self._outbound, cursors)
-            self._journal = OperationJournal(self._outbound)
-            self._actions = MessageActions(self._outbound, self._journal, backend)
-            self._inspection = OutboundInspection(self._outbound, self._journal, backend, cursors)
-            self._sending = SendService(self._outbound, self._files, self._journal, backend)
-            self._callbacks = CallbackService(self._outbound, self._journal, backend)
-
-    @property
-    def writes_enabled(self) -> bool:
-        return self._write_policy().enabled
-
-    @property
-    def message_actions_enabled(self) -> bool:
-        return bool(self._write_policy().message_actions.rules)
-
-    async def preview_message_action(
-        self, message_ref: str | None = None, source_operation_id: str | None = None
-    ) -> ActionPreview:
-        self._require_outbound()
-        return await self._actions.preview(message_ref, source_operation_id)
-
-    async def edit_message(
-        self,
-        text: str,
-        expected_revision: str,
-        idempotency_key: str,
-        message_ref: str | None = None,
-        source_operation_id: str | None = None,
-        confirm: Confirm | None = None,
-    ) -> ActionReceipt:
-        self._require_outbound()
-        return await self._actions.apply(
-            "edit",
-            expected_revision,
-            idempotency_key,
-            message_ref,
-            source_operation_id,
-            text,
-            confirm,
-        )
-
-    async def delete_message(
-        self,
-        visibility: Visibility,
-        expected_revision: str,
-        idempotency_key: str,
-        message_ref: str | None = None,
-        source_operation_id: str | None = None,
-        confirm: Confirm | None = None,
-    ) -> ActionReceipt:
-        self._require_outbound()
-        if visibility not in ("for_me", "for_everyone"):
-            raise ToolError("INVALID_ARGUMENT", "Choose for_me or for_everyone explicitly.")
-        return await self._actions.apply(
-            "delete_for_me" if visibility == "for_me" else "delete_for_everyone",
-            expected_revision,
-            idempotency_key,
-            message_ref,
-            source_operation_id,
-            None,
-            confirm,
-        )
-
-    def _require_outbound(self) -> None:
-        if self._outbound is None:
-            raise ToolError(
-                "WRITES_DISABLED", "Outbound features are not available on this backend."
-            )
-
-    async def register_file(
-        self, attachment_id: str | None = None, path: str | None = None
-    ) -> RegisteredFile:
-        self._require_outbound()
-        return await self._files.register(attachment_id, path)
-
-    async def list_files(self) -> FileList:
-        self._require_outbound()
-        return await self._files.list()
-
-    async def get_draft(self, chat_ref: str) -> Draft:
-        self._require_outbound()
-        return await self._drafts.get(chat_ref)
-
-    async def list_drafts(self, limit: int = 30, cursor: str | None = None) -> DraftList:
-        self._require_outbound()
-        return await self._drafts.list(limit, cursor)
-
-    async def create_draft(self, chat_ref: str, text: str, file_id: str | None = None) -> Draft:
-        self._require_outbound()
-        return await self._drafts.write(chat_ref, text, file_id, None, None)
-
-    async def update_draft(
-        self,
-        chat_ref: str,
-        text: str,
-        expected_revision: str,
-        file_id: str | None = None,
-        confirm: Confirm | None = None,
-    ) -> Draft:
-        self._require_outbound()
-        return await self._drafts.write(chat_ref, text, file_id, expected_revision, confirm)
-
-    async def send_message(
-        self,
-        chat_ref: str,
-        text: str,
-        idempotency_key: str,
-        reply_to: str | None = None,
-        confirm: Confirm | None = None,
-    ) -> SendReceipt:
-        self._require_outbound()
-        return await self._sending.send(
-            chat_ref, text, idempotency_key, reply_to=reply_to, confirm=confirm
-        )
-
-    async def send_file(
-        self,
-        chat_ref: str,
-        file_id: str,
-        caption: str,
-        idempotency_key: str,
-        reply_to: str | None = None,
-        confirm: Confirm | None = None,
-    ) -> SendReceipt:
-        self._require_outbound()
-        return await self._sending.send(
-            chat_ref, caption, idempotency_key, file_id, reply_to, confirm
-        )
-
-    async def get_send_status(
-        self, operation_id: str | None = None, idempotency_key: str | None = None
-    ) -> SendReceipt | CallbackReceipt | ActionReceipt:
-        self._require_outbound()
-        return await self._journal.status(operation_id, idempotency_key)
-
-    async def resolve_recipient(self, chat_ref: str) -> RecipientResolution:
-        self._require_outbound()
-        return await self._inspection.resolve(chat_ref)
-
-    async def verify_sent_message(self, operation_id: str) -> SendVerification:
-        self._require_outbound()
-        return await self._inspection.verify(operation_id)
-
-    async def list_operations(
-        self,
-        chat_id: str | None = None,
-        date_from: datetime | None = None,
-        date_to: datetime | None = None,
-        kind: OperationKind | None = None,
-        status: JournalState | None = None,
-        limit: int = 30,
-        cursor: str | None = None,
-    ) -> OperationPage:
-        self._require_outbound()
-        return await self._inspection.list(
-            OperationFilter(chat_id, kind, status, date_from, date_to), limit, cursor
-        )
-
-    async def invoke_button(
-        self,
-        message_ref: str,
-        button_id: str,
-        expected_revision: str,
-        idempotency_key: str,
-        confirm: Confirm | None = None,
-    ) -> CallbackReceipt:
-        self._require_outbound()
-        return await self._callbacks.invoke(
-            message_ref, button_id, expected_revision, idempotency_key, confirm
+        super().__init__(
+            backend,
+            access,
+            write_policy,
+            clock,
+            cursors,
+            self._attachments,
+            outbound_backend,
+            outbound_store,
+            audit,
         )
 
     async def close(self) -> None:
@@ -462,46 +256,24 @@ class Service:
         writes = self._write_policy()
         extraction_available = self._extractions.parser.available
         stored: list[dict[str, object]] = []
-        if self._outbound is not None and writes.enabled and status.get("authorized") is True:
+        if (
+            self._outbound is not None
+            and (writes.enabled or writes.allow_outbound_inspection)
+            and status.get("authorized") is True
+        ):
             try:
                 stored = await self._journal.cooldowns()
             except ToolError:
                 pass
-        cooldowns = _merge_cooldowns(status.get("cooldowns", []), stored)
-        return {
-            **status,
-            "mode": "read_write" if writes.enabled else "read_only",
-            "allow_drafts": writes.allow_drafts,
-            "allow_send_messages": writes.allow_send_messages,
-            "allow_send_files": writes.allow_send_files,
-            "allow_bot_callbacks": writes.allow_bot_callbacks,
-            "allowed_write_chat_ids": list(writes.allowed_write_chat_ids),
-            "allow_all_write_chats": writes.allow_all_write_chats,
-            "allow_one_off_sends": writes.allow_one_off_sends,
-            "require_send_message_confirmation": writes.require_send_message_confirmation,
-            "require_send_file_confirmation": writes.require_send_file_confirmation,
-            "require_bot_callback_confirmation": writes.require_bot_callback_confirmation,
-            "require_draft_overwrite_confirmation": writes.require_draft_overwrite_confirmation,
-            "confirmation_required": writes.confirmation_required,
-            "message_actions_enabled": bool(writes.message_actions.rules),
-            "message_action_confirmation": writes.message_actions.confirmation,
-            "confirmation_supported": None,
-            "cooldowns": cooldowns,
-            "allow_all_chats": policy.allow_all_chats,
-            "allow_public_channel_reads": policy.allow_public_channel_reads,
-            "allow_public_channel_discovery": policy.allow_public_channel_discovery,
-            "allow_attachment_downloads": policy.allow_attachment_downloads,
-            "text_extraction_available": extraction_available,
-            "text_extraction_formats": ["pdf", "docx"] if extraction_available else [],
-            "archive_enabled": self._archive.enabled,
-            "attachment_max_bytes": MAX_ATTACHMENT_BYTES,
-            "download_ttl_seconds": DOWNLOAD_TTL_SECONDS,
-            "download_max_bytes": MAX_DOWNLOAD_BYTES,
-            "download_max_files": MAX_DOWNLOAD_FILES,
-            "allowed_chat_ids": list(policy.allowed_chat_ids),
-            "allowed_folder_ids": list(policy.allowed_folder_ids),
-            "cursor_ttl_seconds": self._limits.cursor_ttl_seconds,
-        }
+        return policy_status(
+            status,
+            policy,
+            writes,
+            extraction_available,
+            self._archive.enabled,
+            self._limits.cursor_ttl_seconds,
+            stored,
+        )
 
     async def list_folders(self, query: str | None = None) -> list[Folder]:
         return await self._catalog.list_folders(query=query)

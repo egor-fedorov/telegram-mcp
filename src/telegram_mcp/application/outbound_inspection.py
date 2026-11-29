@@ -203,7 +203,7 @@ class OutboundInspection:
             result.verification = "unavailable"
             result.issues.append(exc.issue(ref=ref))
             return result
-        assert message is not None
+        assert message is not None  # noqa: S101
         result.message = SentMessage(
             message_ref=ref,
             text=message.text[:12000],
@@ -241,7 +241,7 @@ class OutboundInspection:
         if message is None:
             raise ToolError("MESSAGE_UNAVAILABLE", "The sent message could not be retrieved.")
         receipt = operation.receipt
-        assert isinstance(receipt, SendReceipt)
+        assert isinstance(receipt, SendReceipt)  # noqa: S101
         if message.message_ref != receipt.message_ref or message.chat.id != operation.chat_id:
             raise ToolError(
                 "MESSAGE_UNAVAILABLE", "Telegram returned a different message identity."

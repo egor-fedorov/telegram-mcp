@@ -111,11 +111,11 @@
     },
     {
       "name": "create_draft",
-      "description": "Create a native text-only draft when empty. file_id is currently unsupported.\n\nChanges Telegram state but does not send. Requires allow_drafts and read+write grants.\nAn existing draft returns DRAFT_EXISTS; read it before choosing update_draft.\nSupplying file_id returns DRAFT_ATTACHMENT_UNSUPPORTED before any upload or write."
+      "description": "Create a native text-only draft when empty.\n\nChanges Telegram state but does not send. Requires allow_drafts and read+write grants.\nAn existing draft returns DRAFT_EXISTS; read it before choosing update_draft."
     },
     {
       "name": "update_draft",
-      "description": "Replace a draft at its expected revision; user overwrites follow local form policy.\n\nServer-owned unchanged drafts need no prompt. Telegram has no atomic compare-and-swap;\na user edit during the save can still race. Only plain text is supported.\nSupplying file_id returns DRAFT_ATTACHMENT_UNSUPPORTED before any upload or write."
+      "description": "Replace a draft at its expected revision; user overwrites follow local form policy.\n\nServer-owned unchanged drafts need no prompt. Telegram has no atomic compare-and-swap;\na user edit during the save can still race. Only plain text is supported."
     },
     {
       "name": "send_message",

@@ -146,11 +146,11 @@ class DialogCatalog:
     async def _snapshot_for_read(self) -> Snapshot:
         snapshot = self._snapshot
         if self._usable(snapshot, grace=False):
-            assert snapshot is not None
+            assert snapshot is not None  # noqa: S101
             return snapshot
         task = self._start_refresh()
         if self._usable(snapshot, grace=True):
-            assert snapshot is not None
+            assert snapshot is not None  # noqa: S101
             return snapshot
         if task is not None:
             try:
@@ -169,7 +169,7 @@ class DialogCatalog:
     async def _filters(self, client: Any) -> list[Any]:
         if not self._folder_retry.ready(self.clock):
             issue = self._folder_retry.current_issue(self.clock)
-            assert issue is not None
+            assert issue is not None  # noqa: S101
             raise ToolError(issue.code, issue.message, issue.retry_after_seconds)
         try:
             response = await self.runtime.call(client(functions.messages.GetDialogFiltersRequest()))

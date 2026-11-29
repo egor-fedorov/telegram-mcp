@@ -293,7 +293,7 @@ async def test_similar_rejects_unavailable_input_entity(seed: types.Channel) -> 
     backend = TelegramBackend(
         settings, runtime=TelegramRuntime(settings, client=client), chat_cache=chat_cache
     )
-    with pytest.raises(ToolError, match="INVALID_REFERENCE.*unavailable"):
+    with pytest.raises(ToolError, match=r"INVALID_REFERENCE.*unavailable"):
         await backend.get_similar_channels("@public_news")
     client.assert_not_called()
 
@@ -311,7 +311,7 @@ async def test_similar_invalid_reference_does_not_request_personalized_recommend
     client.assert_not_called()
     client.get_entity.assert_not_called()
     client.get_entity.side_effect = ValueError("private detail")
-    with pytest.raises(ToolError, match="username or t.me link") as caught:
+    with pytest.raises(ToolError, match=r"username or t\.me link") as caught:
         await backend.get_similar_channels("-1000000000010")
     assert "private detail" not in str(caught.value)
     client.assert_not_called()
@@ -328,7 +328,7 @@ async def test_telegram_rejected_query_is_an_argument_error(error_type: type[Exc
         ),
         chat_cache=chat_cache,
     )
-    with pytest.raises(ToolError, match="INVALID_ARGUMENT.*too-short"):
+    with pytest.raises(ToolError, match=r"INVALID_ARGUMENT.*too-short"):
         await backend.search_public_channels("a", 20)
 
 

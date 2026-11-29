@@ -98,7 +98,7 @@ def test_qr_flag_is_rejected_for_other_commands(monkeypatch, capsys, command):
     monkeypatch.setattr(sys, "argv", ["telegram-mcp", command, "--qr"])
     with pytest.raises(SystemExit) as caught:
         cli.main(dependencies)
-    assert caught.value.code == 2 and "--qr is supported only with login" in capsys.readouterr().err
+    assert caught.value.code == 2 and "unrecognized arguments: --qr" in capsys.readouterr().err
     load.assert_not_called()
 
 

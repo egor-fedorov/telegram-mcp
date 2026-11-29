@@ -79,7 +79,7 @@ def find_cycle(graph: dict[str, set[str]]) -> list[str] | None:
 
     def visit(node: str) -> list[str] | None:
         if node in active:
-            return active[active.index(node) :] + [node]
+            return [*active[active.index(node) :], node]
         if node in done:
             return None
         active.append(node)

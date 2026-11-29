@@ -1895,18 +1895,6 @@
             "title": "Chat Ref",
             "type": "string"
           },
-          "file_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "File Id"
-          },
           "text": {
             "title": "Text",
             "type": "string"
@@ -3865,6 +3853,9 @@
           "allow_one_off_sends": {
             "type": "boolean"
           },
+          "allow_outbound_inspection": {
+            "type": "boolean"
+          },
           "allow_public_channel_discovery": {
             "type": "boolean"
           },
@@ -4018,6 +4009,7 @@
           "authorized",
           "connected",
           "mode",
+          "allow_outbound_inspection",
           "allow_drafts",
           "allow_send_messages",
           "allow_send_files",
@@ -5674,18 +5666,6 @@
           "expected_revision": {
             "title": "Expected Revision",
             "type": "string"
-          },
-          "file_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "File Id"
           },
           "text": {
             "title": "Text",

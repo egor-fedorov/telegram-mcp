@@ -123,7 +123,7 @@ async def test_unknown_numeric_chat_suggests_username_without_leaking_error() ->
         ),
         chat_cache=chat_cache,
     )
-    with pytest.raises(ToolError, match="username or t.me link") as caught:
+    with pytest.raises(ToolError, match=r"username or t\.me link") as caught:
         await backend.resolve_chat("-1000000000123")
     assert caught.value.code == "INVALID_REFERENCE"
     assert "secret" not in str(caught.value)

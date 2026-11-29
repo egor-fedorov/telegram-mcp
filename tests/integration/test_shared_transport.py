@@ -414,3 +414,40 @@ async def test_managed_bridge_reconnects_after_http_restart_without_replaying(
                     assert recovered_send.structured_content["status"] == "sent"
     assert len(second_outbound.send_calls) == 1
     assert second_outbound.send_calls[0][1].text == "After reconnect"
+
+
+async def test_token_lease_precedes_telegram_and_restarted_app_rejects_old_bearer(
+    tmp_path, monkeypatch
+):
+    from telegram_mcp.adapters.http_token import rotate_token
+
+    settings = Settings(http_token_path=tmp_path / "mcp.token", allow_outbound_inspection=True)
+    with socket.socket() as port:
+        port.bind(("127.0.0.1", 0))
+        settings.http_port = port.getsockname()[1]
+    old = load_token(settings.http_token_path, create=True)
+    accepted = []
+
+    async def serve(server, sockets=None):
+        with pytest.raises(ToolError, match="SESSION_IN_USE"):
+            rotate_token(settings.http_token_path, settings.http_port)
+        app = server.config.app
+        async with app.router.lifespan_context(app):
+            async with httpx2.AsyncClient(
+                transport=httpx2.ASGITransport(app=app), base_url=endpoint(settings)
+            ) as client:
+                response = await client.post(
+                    "", json={}, headers={"Authorization": f"Bearer {old}"}
+                )
+                accepted.append(response.status_code != 401)
+
+    monkeypatch.setattr(uvicorn.Server, "serve", serve)
+    for restart in (False, True):
+        if restart:
+            rotate_token(settings.http_token_path, settings.http_port)
+        backend = FakeBackend()
+        service = build_service(backend, settings)
+        assert http_concurrency_limit(service) == STATELESS_CONCURRENCY
+        await _serve_http(service, settings)
+        assert backend.backend_calls == ["close"]
+    assert accepted == [True, False]

@@ -354,12 +354,12 @@ class CheckpointStore:
                 args = (chat_id, chat_id, include_protected, self.clock.utc_now().timestamp())
                 with db:
                     count, size = db.execute(
-                        f"SELECT COUNT(*), COALESCE(SUM(size), 0) "
+                        f"SELECT COUNT(*), COALESCE(SUM(size), 0) "  # noqa: S608 - fixed SQL fragments, values bound separately
                         f"FROM checkpoints WHERE {condition}",
                         args,
                     ).fetchone()
                     if apply:
-                        db.execute(f"DELETE FROM checkpoints WHERE {condition}", args)
+                        db.execute(f"DELETE FROM checkpoints WHERE {condition}", args)  # noqa: S608 - fixed SQL fragments, values bound separately
                 return {"applied": apply, "selected_count": count, "selected_bytes": size}
             except sqlite3.Error:
                 raise _storage_error() from None

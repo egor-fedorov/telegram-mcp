@@ -17,8 +17,13 @@ from tests.support.paths import FIXTURES_DIR
 def advertised_settings() -> Settings:
     return Settings(
         allow_drafts=True,
+        allow_send_messages=True,
+        allow_send_files=True,
+        allow_bot_callbacks=True,
         message_actions=ActionPolicy(
-            rules=(ActionRule(chat_ids=("1",), targets=("own",), actions=("edit",)),)
+            rules=(
+                ActionRule(chat_ids=("1",), targets=("own",), actions=("edit", "delete_for_me")),
+            )
         ),
     )
 

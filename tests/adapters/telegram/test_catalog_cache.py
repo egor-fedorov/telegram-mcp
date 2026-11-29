@@ -136,7 +136,7 @@ async def test_background_failure_keeps_snapshot_and_never_retries_itself(error)
             assert (await chats.catalog())[0] == original
             assert calls(client, functions.messages.GetDialogsRequest) == before
     clock.time += 300
-    with pytest.raises(ToolError, match="RATE_LIMITED|CONNECTION_ERROR"):
+    with pytest.raises(ToolError, match=r"RATE_LIMITED|CONNECTION_ERROR"):
         await chats.catalog()
     await chats.close()
 

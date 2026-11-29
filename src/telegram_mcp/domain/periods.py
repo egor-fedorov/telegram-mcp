@@ -83,7 +83,7 @@ def resolve_period(
     if isinstance(lower, datetime) and isinstance(upper, datetime):
         start, end = lower, upper
     else:
-        assert not isinstance(lower, datetime) and not isinstance(upper, datetime)
+        assert not isinstance(lower, datetime) and not isinstance(upper, datetime)  # noqa: S101
         start, end = local_midnight(lower, zone), local_midnight(upper, zone)
     end = min(end, now)
     if start >= end:

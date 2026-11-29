@@ -91,7 +91,9 @@ def test_reaction_variants_preserve_counts_and_personal_selection(is_min: bool) 
             types.ReactionCount(types.ReactionPaid(), 200, chosen_order=2),
             types.ReactionCount(types.ReactionEmpty(), 3, chosen_order=1),
             types.ReactionCount(
-                cast(Any, SimpleNamespace(secret="not exported")), 4, chosen_order=5
+                cast(Any, SimpleNamespace(secret="not exported")),  # noqa: S106 - synthetic fixture
+                4,
+                chosen_order=5,
             ),
         ],
     )

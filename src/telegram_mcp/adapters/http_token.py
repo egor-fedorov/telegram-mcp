@@ -65,3 +65,39 @@ def load_token(path: Path, *, create: bool = False) -> str:
             "Cannot read or create the local HTTP token. Start 'serve --transport http' "
             "with the same configuration and check its token-file permissions.",
         ) from None
+
+
+def rotate_token(path: Path, port: int) -> None:
+    """Exclude concurrent startup and protect the replacement before making it visible."""
+    import socket
+    import tempfile
+
+    from telegram_mcp.adapters.session import SessionLease
+
+    create_private_parents(path.parent)
+    lease = SessionLease(path)
+    lease.acquire(conflict_message="Stop the shared HTTP server before rotating its bearer token.")
+    try:
+        # Also detect a server started by a version that predates the token lease.
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            try:
+                probe.bind(("127.0.0.1", port))
+            except OSError:
+                raise ToolError(
+                    "HTTP_IN_USE", "Stop the HTTP listener before token rotation."
+                ) from None
+            if path.is_symlink() or path.is_junction():
+                raise ToolError("HTTP_TOKEN_ERROR", "Refusing to replace a redirected token path.")
+            fd, name = tempfile.mkstemp(dir=path.parent, prefix=".mcp-token-")
+            temporary = Path(name)
+            try:
+                with os.fdopen(fd, "w", encoding="ascii") as stream:
+                    protect_token(temporary)
+                    stream.write(secrets.token_urlsafe(32) + "\n")
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.replace(temporary, path)
+            finally:
+                temporary.unlink(missing_ok=True)
+    finally:
+        lease.close()

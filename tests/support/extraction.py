@@ -51,7 +51,7 @@ def pdf_bytes(pages: list[str | None], *, encrypted: bool = False) -> bytes:
     return output.getvalue()
 
 
-def docx_bytes(text: str = "Résumé 😀\nПривет 世界") -> bytes:
+def docx_bytes(text: str = "Résumé 😀\nПривет 世界") -> bytes:  # noqa: RUF001 - intentional Unicode input
     from docx import Document
 
     doc = Document()
@@ -103,7 +103,7 @@ def relocated_docx_bytes(main_name: str = "word/document2.xml", text: str = "Rel
 class FakeParser:
     def __init__(self) -> None:
         self.available = True
-        self.document = ExtractedDocument(format="docx", text="Résumé 😀\nПривет 世界\n" * 4)
+        self.document = ExtractedDocument(format="docx", text="Résumé 😀\nПривет 世界\n" * 4)  # noqa: RUF001 - intentional Unicode input
         self.calls = 0
         self.error: ToolError | None = None
         self.entered = asyncio.Event()

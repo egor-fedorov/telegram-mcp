@@ -24,6 +24,7 @@ from mcp_types import (
 from pydantic import AnyUrl
 
 from telegram_mcp.adapters.mcp.errors import expose_tool_errors
+from telegram_mcp.adapters.mcp.registration import tool_names
 from telegram_mcp.adapters.mcp.tools import (
     attachments,
     catalog,
@@ -192,8 +193,8 @@ def create_server(
         messages.register,
     ):
         register(server, service, expose)
-    if service.writes_enabled:
-        outbound.register(server, service, expose, gate)
-        if service.message_actions_enabled:
-            message_actions.register(server, service, expose, gate)
+    names = tool_names(service.outbound_policy)
+    if names:
+        outbound.register(server, service, expose, gate, names)
+        message_actions.register(server, service, expose, gate, names)
     return server

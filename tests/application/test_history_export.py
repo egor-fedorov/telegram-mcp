@@ -180,7 +180,7 @@ async def test_completed_empty_range_still_has_explicit_manifest(tmp_path):
     "arguments",
     [
         {},
-        {"chat_ref": "1", "date_from": datetime(2026, 1, 1)},
+        {"chat_ref": "1", "date_from": datetime(2026, 1, 1)},  # noqa: DTZ001 - exercises rejection of naive datetimes
         {"chat_ref": "1", "date_from": BASE, "date_to": BASE},
         {"checkpoint": "bad", "date_to": BASE},
         {"chat_ref": "1", "format": "pdf"},

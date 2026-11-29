@@ -418,7 +418,7 @@ async def test_successful_transport_with_mismatched_known_size_is_not_complete(s
         message(media=types.MessageMediaDocument(document=document(size=size)))
     )
     source = await backend.prepare_attachment(REF, "document")
-    with pytest.raises(ToolError, match="ATTACHMENT_UNAVAILABLE.*unexpected attachment size"):
+    with pytest.raises(ToolError, match=r"ATTACHMENT_UNAVAILABLE.*unexpected attachment size"):
         await backend.download_attachment(source, BytesIO())
     client.download_media.assert_awaited_once()
 

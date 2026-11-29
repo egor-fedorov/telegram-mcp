@@ -124,7 +124,7 @@ class DialogScanner:
         if finished:
             builder.phase = "complete"
         else:
-            assert next_offset is not None
+            assert next_offset is not None  # noqa: S101
             builder.offsets.add(next_offset)
             builder.offset_id, builder.offset_date = next_offset[1:]
             builder.offset_peer = next_peer

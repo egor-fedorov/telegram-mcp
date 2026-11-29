@@ -447,10 +447,8 @@ class FakeBackend:
         query = request.query if isinstance(request, SearchRead) else None
         sender_id = request.sender_id if isinstance(request, SearchRead) else None
         thread_id = request.thread_id if isinstance(request, ThreadRead) else None
-        pinned_only = (
-            isinstance(request, PinnedRead)
-            or isinstance(request, TopicRead)
-            and request.pinned_only
+        pinned_only = isinstance(request, PinnedRead) or (
+            isinstance(request, TopicRead) and request.pinned_only
         )
         topic_id = request.topic_id if isinstance(request, TopicRead) else None
         self.backend_calls.append("fetch")

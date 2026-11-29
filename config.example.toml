@@ -18,6 +18,12 @@ allow_public_channel_discovery = false
 # Downloads expire after 15 minutes; message reads never download attachment bytes.
 allow_attachment_downloads = false
 # Optional outbound capabilities. All are off by default. Restart after changes.
+# Read this MCP journal and verify its exact sends with a read-only server.
+allow_outbound_inspection = false
+# Private rotating JSONL beside the session. Contains operation metadata only.
+outbound_audit = false
+log_level = "WARNING"
+http_access_log = false
 allow_drafts = false
 allow_send_messages = false
 allow_send_files = false

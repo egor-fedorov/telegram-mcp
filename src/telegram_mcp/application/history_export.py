@@ -41,7 +41,7 @@ class HistoryExportService:
         async with ctx.request():
             prepared = await ctx.prepare("history", chat_ref, checkpoint, date_from, date_to)
             state = prepared.state
-            assert state.date_to is not None
+            assert state.date_to is not None  # noqa: S101
             await ctx.backend.check_export_source(state.chat_id)
             result = ExportHistoryResult(
                 chat_id=state.chat_id, date_from=state.date_from, date_to=state.date_to
@@ -110,7 +110,7 @@ class HistoryExportService:
         result: ExportHistoryResult,
     ) -> None:
         date_to = state.date_to
-        assert date_to is not None
+        assert date_to is not None  # noqa: S101
 
         def accept(observed: Observation) -> bool:
             message = observed.message

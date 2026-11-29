@@ -14,6 +14,9 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from telegram_mcp.adapters.config import Settings
 from telegram_mcp.adapters.http_token import load_token
 from telegram_mcp.adapters.mcp import create_server
+from telegram_mcp.adapters.observability import AccessLog
+from telegram_mcp.adapters.private_paths import create_private_parents
+from telegram_mcp.adapters.session import SessionLease
 from telegram_mcp.application.service import Service
 from telegram_mcp.domain.models import ToolError
 
@@ -84,10 +87,16 @@ def create_http_app(
 
 
 async def _serve_http(service: Service, settings: Settings) -> None:
+    lease = SessionLease(settings.http_token_path)
     try:
+        create_private_parents(settings.http_token_path.parent)
+        lease.acquire(conflict_message="The HTTP token is in use by another server or rotation.")
         await _run_http(service, settings)
     finally:
-        await service.close()
+        try:
+            await service.close()
+        finally:
+            lease.close()
 
 
 async def _run_http(service: Service, settings: Settings) -> None:
@@ -100,6 +109,8 @@ async def _run_http(service: Service, settings: Settings) -> None:
         schema_mode=settings.mcp_schema_mode,
         timezone=settings.timezone,
     )
+    if settings.http_access_log:
+        app.add_middleware(AccessLog)
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
             listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
@@ -118,7 +129,7 @@ async def _run_http(service: Service, settings: Settings) -> None:
             port=settings.http_port,
             limit_concurrency=http_concurrency_limit(service),
             access_log=False,
-            log_level="warning",
+            log_level=settings.log_level.lower() if settings.log_level != "DEBUG" else "info",
         )
         await uvicorn.Server(config).serve(sockets=[listener])
 

@@ -82,7 +82,7 @@ async def test_album_window_uses_one_raw_request_and_filters_direction(newer: bo
 async def test_album_window_exhaustion_requires_evidence(kind: str, count: int) -> None:
     backend, client = adapter(message_page([raw_message(20 - i) for i in range(count)], kind))
     window = await backend.history_window(CHAT.id, anchor_id=30, limit=2, newer=False)
-    assert window.exhausted is (count == 0 or kind == "plain" and count < 2)
+    assert window.exhausted is (count == 0 or (kind == "plain" and count < 2))
     assert window.scanned_count == count
     client.assert_awaited_once()
 

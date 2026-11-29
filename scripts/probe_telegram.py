@@ -364,7 +364,7 @@ def validate_selectors(
         )
     if any(not value.strip() for value in [*chats, *refs]) or not 1 <= len(query.strip()) <= 64:
         raise ToolError(
-            "INVALID_ARGUMENT", "Selectors must be nonempty; query must be 1–64 characters."
+            "INVALID_ARGUMENT", "Selectors must be nonempty; query must be 1-64 characters."
         )
     try:
         if any("comment" in parse_qs(urlparse(ref).query) for ref in refs):
@@ -638,7 +638,7 @@ def parser() -> argparse.ArgumentParser:
         help="Message in a selected chat; repeat up to three times.",
     )
     result.add_argument(
-        "--query", default="link", help="Selected-source keyword, 1–64 characters (default: link)."
+        "--query", default="link", help="Selected-source keyword, 1-64 characters (default: link)."
     )
     result.add_argument(
         "--topics",

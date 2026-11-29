@@ -83,7 +83,7 @@ def query_operations(
         params.extend(active_ids)
         params.append(filters.status)
     rows = db.execute(
-        f"SELECT rowid, value FROM operations WHERE {' AND '.join(clauses)} "
+        f"SELECT rowid, value FROM operations WHERE {' AND '.join(clauses)} "  # noqa: S608 - fixed SQL fragments, values bound separately
         "ORDER BY rowid DESC LIMIT ?",
         (*params, limit + 1),
     ).fetchall()
