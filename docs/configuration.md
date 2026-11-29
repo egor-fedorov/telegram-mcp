@@ -50,12 +50,11 @@ and an explicit write ID by default. The 0.8.0 `allow_all_write_chats` and
 `require_send_message_confirmation`, `require_send_file_confirmation`,
 `require_bot_callback_confirmation` and `require_draft_overwrite_confirmation`.
 These six policies accept strict TOML booleans, have no environment/CLI/MCP overrides,
-and require a server restart. `configure` preserves them. See
+and require a server restart. `configure --section outbound` edits these policies in the local file. See
 [outbound workflows](outbound.md#recipient-modes-and-independent-forms) for precedence,
 defaults and the read checks retained by drafts, callbacks and replies.
 
-The local `[message_actions]` table enables previews, edits and single-message deletions
-when at least one rule is configured. Set the selector, target class, action and form
+The local `[message_actions]` table enables previews when it contains a rule. Editing and deletion tools appear only for actions granted by a rule. Set the selector, target class, action and form
 policy together. See the [configuration example and permissions](outbound.md#single-message-actions).
 
 ## QR login
@@ -226,7 +225,7 @@ http_port = 8765
 server explicitly before connecting clients. `connect` reads the token from the local
 file and sends it as bearer authentication; it does not create the token, start a daemon,
 or fall back to standalone STDIO if the server is unavailable. The optional
-[Linux systemd user service](autostart.md) starts the same HTTP command at login.
+[per-user autostart service](autostart.md) starts the same HTTP command at login.
 
 Every connected client belongs to the same local user and trust boundary. They share
 one account, one read policy, and in-memory cursor state. A cursor is not a per-client
@@ -315,3 +314,22 @@ operation, 100 MiB / 32 temporary files, and a 15-minute lifetime. `get_status` 
 `attachment_max_bytes`, `download_max_bytes`, `download_max_files`, and
 `download_ttl_seconds`. See [download usage](usage.md#download-a-selected-attachment)
 for selection, storage cleanup and resource delivery. Proxy settings do not grant downloads.
+
+## Local operator commands
+
+`configure` edits the access section using folder IDs and names from Telegram. Enter keeps a value and `[]` clears a list. Use `configure --section` with `storage`, `outbound`, `message_actions` or `logging` to work offline. Review the changed fields and answer the save prompt. Unedited TOML values and comments survive both configuration and login.
+
+```sh
+telegram-mcp config check
+telegram-mcp doctor
+telegram-mcp watches list
+telegram-mcp watches inspect jobs
+telegram-mcp watches delete jobs
+telegram-mcp watches delete jobs --apply
+telegram-mcp token rotate
+telegram-mcp token rotate --apply
+```
+
+`config check` validates local TOML and effective environment overrides. An explicitly selected missing file returns an error. `doctor` reports credential presence, session and HTTP lock state, and token readiness offline. Watch maintenance requires the session owner to be stopped and uses only watches bound to the current local Telegram authorization. Inspection shows subscription metadata. Deletion with `--apply` discards that watch and its pending batch.
+
+Stop the HTTP owner before applying token rotation, then restart it and reconnect clients. Rotation atomically replaces the private token and prints only the result. Set `log_level` to `DEBUG`, `INFO`, `WARNING` (default) or `ERROR`. Enable `http_access_log` to write method, route and response status to stderr. Enable `outbound_audit` to retain UTC timestamps, action, outcome, known chat/operation IDs and issue codes in a private `*.outbound-audit.jsonl` beside the session. The log rotates at 5 MiB with three backups. Message bodies, file names, raw references, bearer tokens, idempotency keys and confirmation forms are excluded.

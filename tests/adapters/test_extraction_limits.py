@@ -162,8 +162,10 @@ def test_windows_job_configures_memory_and_two_process_slots_for_venv_launcher(m
         def AssignProcessToJobObject(job, handle):
             recorded["assigned"] = (job, handle)
 
+    from typing import ClassVar
+
     class FakeWin32Api:
-        closed: list[object] = []
+        closed: ClassVar[list[object]] = []
 
         @staticmethod
         def OpenProcess(_access, _inherit, pid):

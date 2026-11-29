@@ -60,8 +60,7 @@ def _photo_size(photo: types.Photo) -> types.PhotoSize | types.PhotoSizeProgress
         and size.type
         and (
             isinstance(size, types.PhotoSize)
-            or bool(size.sizes)
-            and all(_size(value) is not None for value in size.sizes)
+            or (bool(size.sizes) and all(_size(value) is not None for value in size.sizes))
         )
     ]
     if not candidates:
@@ -72,7 +71,7 @@ def _photo_size(photo: types.Photo) -> types.PhotoSize | types.PhotoSizeProgress
 def _source(ref: MessageRef, kind: AttachmentKind, message: types.Message) -> AttachmentSource:
     media = message.media
     ttl = getattr(media, "ttl_seconds", None)
-    if message.noforwards or type(ttl) is int and ttl > 0:
+    if message.noforwards or (type(ttl) is int and ttl > 0):
         raise _protected()
     if kind == "photo" and isinstance(media, types.MessageMediaPhoto):
         if not isinstance(media.photo, types.Photo):

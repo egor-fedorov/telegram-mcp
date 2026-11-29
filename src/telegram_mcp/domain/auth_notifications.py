@@ -9,12 +9,12 @@ _CODE_CONTEXT = re.compile(
     r"\b(?:verification|authentication|authorization|confirmation|login|sign[ -]?in|"
     r"one[ -]?time|security|2fa|mfa|totp)"
     r"(?:\s+\w+){0,3}\s+(?:code|password|passcode|pin)\b|"
-    r"\b(?:otp|passcode|2fa|mfa|totp)\b(?=\s*[:=\-—–]|\s+(?:is\b|code\b|password\b))|"
+    r"\b(?:otp|passcode|2fa|mfa|totp)\b(?=\s*[:=\-—–]|\s+(?:is\b|code\b|password\b))|"  # noqa: RUF001 - intentional Unicode input
     r"\b(?:your|the|my|this)\s+(?:otp|passcode|pin)\b|"
     r"\b(?:code|password|passcode|pin)\s+(?:to|for)\s+(?:log|sign|verify|auth|confirm)|"
     r"\b(?:код|пароль)\w*\s+(?:(?:для|на|вашего|из)\s+)?"
     r"(?:вход|авторизац|аутентификац|подтвержден|верификац|доступ|безопасност|смс|sms)|"
-    r"\b(?:вход|авторизац|подтвержден)\w*[^\n]{0,32}\bкод|"
+    r"\b(?:вход|авторизац|подтвержден)\w*[^\n]{0,32}\bкод|"  # noqa: RUF001 - intentional Unicode input
     r"\b(?:одноразов|проверочн|секретн)\w*\s+(?:код|пароль)|"
     r"\b(?:смс|sms)[ -]?код\w*\b"
     r")",
@@ -25,7 +25,7 @@ _LINK_CONTEXT = re.compile(
     r"\b(?:verification|authentication|authorization|confirmation|login|sign[ -]?in|"
     r"one[ -]?time|security)(?:\s+\w+){0,3}\s+link\b|"
     r"\blink\s+(?:to|for)\s+(?:log|sign|verify|auth|confirm)|"
-    r"\bссылк\w*\s+(?:(?:для|на|вашего)\s+)?"
+    r"\bссылк\w*\s+(?:(?:для|на|вашего)\s+)?"  # noqa: RUF001 - intentional Unicode input
     r"(?:вход|авторизац|аутентификац|подтвержден|верификац)|"
     r"\b(?:log[ -]?in|sign[ -]?in|authenticat|вход|войти|авторизац)"
     r")",
@@ -38,10 +38,10 @@ _TOKEN_URL = re.compile(
     re.IGNORECASE,
 )
 _YEAR_PREFIX = re.compile(
-    r"(?:\b(?:in|since|from|until|before|after|year|copyright|в|за|с|до|от|на|к)\s+|©\s*)\Z",
+    r"(?:\b(?:in|since|from|until|before|after|year|copyright|в|за|с|до|от|на|к)\s+|©\s*)\Z",  # noqa: RUF001 - intentional Unicode input
     re.IGNORECASE,
 )
-_YEAR_SUFFIX = re.compile(r"\A\s*(?:год\w*|г\.|years?\b)", re.IGNORECASE)
+_YEAR_SUFFIX = re.compile(r"\A\s*(?:год\w*|г\.|years?\b)", re.IGNORECASE)  # noqa: RUF001 - intentional Unicode input
 _TECH_PREFIX = re.compile(
     r"\b(?:port|порт\w*|rfc|cve|http|status|error|issue|pr|ticket)[\s:#-]{1,3}\Z",
     re.IGNORECASE,

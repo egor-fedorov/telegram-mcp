@@ -6,11 +6,13 @@ from typing import Annotated, Any
 from mcp.server import MCPServer
 from mcp.server.mcpserver.context import Context
 from mcp_types import CallToolResult, ToolAnnotations
+from pydantic.json_schema import SkipJsonSchema
 
 from telegram_mcp.adapters import wire
 from telegram_mcp.adapters.mcp.confirmation import ConfirmationRounds, supports_confirmation
 from telegram_mcp.adapters.mcp.errors import Expose
 from telegram_mcp.adapters.mcp.params import READONLY
+from telegram_mcp.adapters.mcp.registration import enabled_tool
 from telegram_mcp.adapters.tool_gate import ToolCallGate
 from telegram_mcp.adapters.wire import outbound as dto
 from telegram_mcp.application.service import Service
@@ -24,10 +26,12 @@ LOCAL = ToolAnnotations(
 )
 
 
-def register(server: MCPServer[None], service: Service, expose: Expose, gate: ToolCallGate) -> None:
+def register(
+    server: MCPServer[None], service: Service, expose: Expose, gate: ToolCallGate, names: set[str]
+) -> None:
     rounds = ConfirmationRounds()
 
-    @server.tool(annotations=LOCAL)
+    @enabled_tool(server, names, LOCAL)
     @expose
     async def register_file(
         attachment_id: str | None = None, path: str | None = None
@@ -40,19 +44,19 @@ def register(server: MCPServer[None], service: Service, expose: Expose, gate: To
         """
         return wire.encode(await service.register_file(attachment_id, path))
 
-    @server.tool(annotations=READONLY)
+    @enabled_tool(server, names, READONLY)
     @expose
     async def list_files() -> Annotated[CallToolResult, dto.FileList]:
         """List this account's reusable files whose source is still accessible."""
         return wire.encode(await service.list_files())
 
-    @server.tool(annotations=READONLY)
+    @enabled_tool(server, names, READONLY)
     @expose
     async def get_draft(chat_ref: str) -> Annotated[CallToolResult, dto.Draft]:
         """Read the native Telegram draft and revision for one allowed ordinary dialog."""
         return wire.encode(await service.get_draft(chat_ref))
 
-    @server.tool(annotations=READONLY)
+    @enabled_tool(server, names, READONLY)
     @expose
     async def list_drafts(
         limit: int = 30, cursor: str | None = None
@@ -60,20 +64,19 @@ def register(server: MCPServer[None], service: Service, expose: Expose, gate: To
         """List permitted drafts with read checks; all-chat writes scan only readable sources."""
         return wire.encode(await service.list_drafts(limit, cursor))
 
-    @server.tool(annotations=WRITE)
+    @enabled_tool(server, names, WRITE)
     @expose
     async def create_draft(
-        chat_ref: str, text: str, file_id: str | None = None
+        chat_ref: str, text: str, file_id: SkipJsonSchema[str | None] = None
     ) -> Annotated[CallToolResult, dto.Draft]:
-        """Create a native text-only draft when empty. file_id is currently unsupported.
+        """Create a native text-only draft when empty.
 
         Changes Telegram state but does not send. Requires allow_drafts and read+write grants.
         An existing draft returns DRAFT_EXISTS; read it before choosing update_draft.
-        Supplying file_id returns DRAFT_ATTACHMENT_UNSUPPORTED before any upload or write.
         """
         return wire.encode(await service.create_draft(chat_ref, text, file_id))
 
-    @server.tool(annotations=WRITE)
+    @enabled_tool(server, names, WRITE)
     @rounds.wrap
     @expose
     async def update_draft(
@@ -81,13 +84,12 @@ def register(server: MCPServer[None], service: Service, expose: Expose, gate: To
         text: str,
         expected_revision: str,
         ctx: Context[None, Any],
-        file_id: str | None = None,
+        file_id: SkipJsonSchema[str | None] = None,
     ) -> Annotated[CallToolResult, dto.Draft]:
         """Replace a draft at its expected revision; user overwrites follow local form policy.
 
         Server-owned unchanged drafts need no prompt. Telegram has no atomic compare-and-swap;
         a user edit during the save can still race. Only plain text is supported.
-        Supplying file_id returns DRAFT_ATTACHMENT_UNSUPPORTED before any upload or write.
         """
         return wire.encode(
             await service.update_draft(
@@ -95,7 +97,7 @@ def register(server: MCPServer[None], service: Service, expose: Expose, gate: To
             )
         )
 
-    @server.tool(annotations=WRITE)
+    @enabled_tool(server, names, WRITE)
     @rounds.wrap
     @expose
     async def send_message(
@@ -118,7 +120,7 @@ def register(server: MCPServer[None], service: Service, expose: Expose, gate: To
             )
         )
 
-    @server.tool(annotations=WRITE)
+    @enabled_tool(server, names, WRITE)
     @rounds.wrap
     @expose
     async def send_file(
@@ -146,7 +148,7 @@ def register(server: MCPServer[None], service: Service, expose: Expose, gate: To
             )
         )
 
-    @server.tool(annotations=READONLY)
+    @enabled_tool(server, names, READONLY)
     @expose
     async def get_send_status(
         operation_id: str | None = None,
@@ -159,7 +161,7 @@ def register(server: MCPServer[None], service: Service, expose: Expose, gate: To
         # A union's schema requires a result envelope even for explicit CallToolResult output.
         return wire.encode({"result": await service.get_send_status(operation_id, idempotency_key)})
 
-    @server.tool(annotations=READONLY)
+    @enabled_tool(server, names, READONLY)
     @expose
     async def resolve_recipient(
         chat_ref: str, ctx: Context[None, Any]
@@ -173,7 +175,7 @@ def register(server: MCPServer[None], service: Service, expose: Expose, gate: To
         result.confirmation_supported = supports_confirmation(ctx)
         return wire.encode(result)
 
-    @server.tool(annotations=READONLY)
+    @enabled_tool(server, names, READONLY)
     @expose
     async def verify_sent_message(
         operation_id: str,
@@ -186,7 +188,7 @@ def register(server: MCPServer[None], service: Service, expose: Expose, gate: To
         """
         return wire.encode(await service.verify_sent_message(operation_id))
 
-    @server.tool(annotations=READONLY)
+    @enabled_tool(server, names, READONLY)
     @expose
     async def list_operations(
         chat_id: str | None = None,
@@ -207,7 +209,7 @@ def register(server: MCPServer[None], service: Service, expose: Expose, gate: To
             await service.list_operations(chat_id, date_from, date_to, kind, status, limit, cursor)
         )
 
-    @server.tool(annotations=WRITE)
+    @enabled_tool(server, names, WRITE)
     @rounds.wrap
     @expose
     async def invoke_button(

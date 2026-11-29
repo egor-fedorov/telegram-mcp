@@ -9,6 +9,7 @@ from telegram_mcp.adapters.downloads import DownloadStore
 from telegram_mcp.adapters.exports import ExportStore
 from telegram_mcp.adapters.extraction.process import DocumentParser
 from telegram_mcp.adapters.extraction.store import ExtractionStore
+from telegram_mcp.adapters.observability import AuditLog
 from telegram_mcp.adapters.outbound_store import OutboundStore
 from telegram_mcp.adapters.telegram import TelegramBackend
 from telegram_mcp.adapters.watches import WatchStore
@@ -69,6 +70,7 @@ def build_service(
         if extractions is not None
         else ExtractionStore(settings.session_path, clock),
         write_policy=settings.write_policy,
+        audit=AuditLog(settings.audit_path) if settings.outbound_audit else None,
         outbound_backend=outbound_backend
         if outbound_backend is not None
         else getattr(backend, "outbound", None),

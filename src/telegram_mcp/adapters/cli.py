@@ -6,7 +6,6 @@ import argparse
 import asyncio
 import getpass
 import json
-import logging
 import sys
 from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass
@@ -14,7 +13,8 @@ from pathlib import Path
 
 from pydantic import SecretStr, ValidationError
 
-from telegram_mcp.adapters import checkpoint_cli, outbound_cli, qr_code
+from telegram_mcp.adapters import checkpoint_cli, operator_cli, outbound_cli, qr_code
+from telegram_mcp.adapters.cli_arguments import parse_arguments
 from telegram_mcp.adapters.config import (
     Settings,
     config_path,
@@ -23,8 +23,9 @@ from telegram_mcp.adapters.config import (
     validate_settings,
     validation_error,
 )
+from telegram_mcp.adapters.configure import configure
 from telegram_mcp.adapters.mcp import create_server
-from telegram_mcp.adapters.version import get_version
+from telegram_mcp.adapters.observability import configure_logging
 from telegram_mcp.application.ports import Backend
 from telegram_mcp.application.service import Service
 from telegram_mcp.domain.models import Chat, Folder, ToolError
@@ -65,18 +66,6 @@ async def login(
     print("Next: telegram-mcp configure — choose the folders/chats the server may read.")
 
 
-async def prompt_boolean(prompt: str, current: bool) -> bool:
-    current_label = "yes" if current else "no"
-    while True:
-        value = await asyncio.to_thread(input, f"{prompt} [y/n] (Enter: keep {current_label}): ")
-        value = value.strip().lower()
-        if not value:
-            return current
-        if value in {"y", "yes", "n", "no"}:
-            return value in {"y", "yes"}
-        print("Enter y or n, or press Enter to keep the current setting.")
-
-
 async def load_catalog(
     backend: Backend, *, timeout_seconds: float = 300
 ) -> tuple[list[Chat], list[Folder]]:
@@ -98,68 +87,6 @@ async def load_catalog(
             "Check the Telegram connection and try again; use the running MCP server "
             "to keep incremental progress between requests.",
         ) from None
-
-
-async def configure(
-    settings: Settings, path: Path, backend_factory: Callable[[Settings], Backend]
-) -> None:
-    if not sys.stdin.isatty():
-        raise ToolError(
-            "INTERACTIVE_CONFIGURATION_REQUIRED", "Run configure in an interactive terminal."
-        )
-    updated = settings.model_copy(deep=True)
-    backend = backend_factory(settings)
-    try:
-        _, folders = await load_catalog(backend)
-        for folder in folders:
-            print(f"{folder.id}: {folder.title}")
-        value = (
-            await asyncio.to_thread(
-                input, "Allowed folder IDs, comma-separated (Enter: keep current): "
-            )
-        ).strip()
-        if value:
-            try:
-                chosen = [int(item.strip()) for item in value.split(",")]
-            except ValueError:
-                raise ToolError(
-                    "INVALID_ARGUMENT", "allowed_folder_ids: enter comma-separated integer IDs."
-                ) from None
-            if set(chosen) - {f.id for f in folders}:
-                raise ToolError("FOLDER_NOT_FOUND", "A selected folder does not exist.")
-            updated.allowed_folder_ids = chosen
-        value = (
-            await asyncio.to_thread(
-                input, "Additional chat IDs, comma-separated (Enter: keep current): "
-            )
-        ).strip()
-        if value:
-            try:
-                updated.allowed_chat_ids = [str(int(item.strip())) for item in value.split(",")]
-            except ValueError:
-                raise ToolError(
-                    "INVALID_ARGUMENT", "allowed_chat_ids: enter comma-separated integer IDs."
-                ) from None
-        updated.allow_public_channel_reads = await prompt_boolean(
-            "Allow explicitly requested public channels outside this scope?",
-            settings.allow_public_channel_reads,
-        )
-        updated.allow_public_channel_discovery = await prompt_boolean(
-            "Allow public-channel search and similar-channel metadata (no post reads)?",
-            settings.allow_public_channel_discovery,
-        )
-        updated.allow_all_chats = await prompt_boolean(
-            "Allow reading all account chats instead of limiting reads to selected sources?",
-            settings.allow_all_chats,
-        )
-        updated.allow_attachment_downloads = await prompt_boolean(
-            "Allow selected attachment downloads from permitted sources (up to 20 MiB each)?",
-            settings.allow_attachment_downloads,
-        )
-        save_settings(validate_settings(updated, "Configuration input"), path)
-        print(f"Scope saved to {path}. Restart the MCP server to apply configuration changes.")
-    finally:
-        await backend.close()
 
 
 async def diagnose(
@@ -189,74 +116,43 @@ class CliDependencies:
     connect: Callable[[Settings], Coroutine[object, object, None]]
 
 
-def parse_arguments() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        prog="telegram-mcp", description="Local Telegram MCP server (read-only by default)"
-    )
-    parser.add_argument("--version", action="version", version=f"%(prog)s {get_version()}")
-    parser.add_argument("--config", type=Path, help="Configuration TOML path")
-    parser.add_argument(
-        "command",
-        choices=[
-            "serve",
-            "connect",
-            "login",
-            "configure",
-            "status",
-            "catalog",
-            "checkpoints",
-            "files",
-            "operations",
-            "drafts",
-        ],
-    )
-    parser.add_argument(
-        "--transport", choices=["stdio", "http"], help="Transport for serve (default: stdio)"
-    )
-    parser.add_argument(
-        "--qr", action="store_true", help="Use a terminal QR code for interactive login"
-    )
-    checkpoint_cli.add_arguments(parser)
-    outbound_cli.add_arguments(parser)
-    args = parser.parse_args()
-    if args.command in ("files", "operations", "drafts"):
-        outbound_cli.validate_arguments(parser, args)
+def dispatch(
+    args: argparse.Namespace, path: Path, settings: Settings, dependencies: CliDependencies
+) -> None:
+    if args.command == "drafts" and args.action == "restore":
+        service = dependencies.service_factory(dependencies.backend_factory(settings), settings)
+        asyncio.run(operator_cli.restore(service, args))
+    elif args.command in ("config", "doctor", "watches", "token"):
+        operator_cli.run(settings, path, args)
+    elif args.command in ("files", "operations", "drafts"):
+        outbound_cli.run(settings, args)
+    elif args.command == "checkpoints":
+        checkpoint_cli.run(settings, args)
+    elif args.command == "serve":
+        service = dependencies.service_factory(dependencies.backend_factory(settings), settings)
+        if args.transport == "http":
+            dependencies.serve_http(service, settings)
+        else:
+            create_server(
+                service, schema_mode=settings.mcp_schema_mode, timezone=settings.timezone
+            ).run(transport="stdio")
+    elif args.command == "connect":
+        asyncio.run(dependencies.connect(settings))
+    elif args.command == "login":
+        asyncio.run(login(settings, path, dependencies.authenticate, qr=args.qr))
+    elif args.command == "configure":
+        asyncio.run(configure(settings, path, dependencies.backend_factory, args.section))
     else:
-        checkpoint_cli.validate_arguments(parser, args)
-        outbound_cli.reject_options(parser, args)
-    if args.transport is not None and args.command != "serve":
-        parser.error("--transport is supported only with serve")
-    if args.qr and args.command != "login":
-        parser.error("--qr is supported only with login")
-    return args
+        asyncio.run(diagnose(settings, dependencies, args.command == "catalog"))
 
 
 def main(dependencies: CliDependencies) -> None:
     args = parse_arguments()
-    logging.basicConfig(level=logging.WARNING, stream=sys.stderr)
     try:
         path = (args.config or config_path()).expanduser()
         settings = load_settings(path)
-        if args.command in ("files", "operations", "drafts"):
-            outbound_cli.run(settings, args)
-        elif args.command == "checkpoints":
-            checkpoint_cli.run(settings, args)
-        elif args.command == "serve":
-            service = dependencies.service_factory(dependencies.backend_factory(settings), settings)
-            if args.transport == "http":
-                dependencies.serve_http(service, settings)
-            else:
-                create_server(
-                    service, schema_mode=settings.mcp_schema_mode, timezone=settings.timezone
-                ).run(transport="stdio")
-        elif args.command == "connect":
-            asyncio.run(dependencies.connect(settings))
-        elif args.command == "login":
-            asyncio.run(login(settings, path, dependencies.authenticate, qr=args.qr))
-        elif args.command == "configure":
-            asyncio.run(configure(settings, path, dependencies.backend_factory))
-        else:
-            asyncio.run(diagnose(settings, dependencies, args.command == "catalog"))
+        configure_logging(settings.log_level, access_log=settings.http_access_log)
+        dispatch(args, path, settings, dependencies)
     except ToolError as exc:
         print(str(exc), file=sys.stderr)
         if exc.code == "SESSION_IN_USE":

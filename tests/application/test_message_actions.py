@@ -42,7 +42,7 @@ def seed(env, cid="1", mid=10, text="Original message", outgoing=True):
         {"all_chats": "true"},
         {"all_chats": True, "folder_ids": [1]},
         {"chat_ids": ["777000"]},
-        {"chat_ids": ["٠١"]},
+        {"chat_ids": ["٠١"]},  # noqa: RUF001 - intentional Unicode input
         {"folder_ids": [True]},
     ],
 )

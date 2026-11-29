@@ -239,3 +239,12 @@ async def test_extension_entry_point_delivers_binary_resources(tmp_path, mode):
                 await assert_binary_read(client, uri, 1024)
         assert service.read_calls and not service.closed
     assert service.closed
+
+
+def test_bundle_and_registry_launch_same_tested_python_range():
+    manifest = json.loads((PROJECT_ROOT / "contrib/mcpb/manifest.json").read_text(encoding="utf-8"))
+    registry = json.loads((PROJECT_ROOT / "server.json").read_text(encoding="utf-8"))
+    runtime = registry["packages"][0]["runtimeArguments"][0]["value"]
+    assert manifest["compatibility"]["runtimes"]["python"] == runtime
+    args = manifest["server"]["mcp_config"]["args"]
+    assert args[args.index("--python") + 1] == runtime

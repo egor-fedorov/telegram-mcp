@@ -163,7 +163,7 @@ class ArchiveStore:
         key: str | None = None,
     ) -> SavedFile:
         self.require_enabled()
-        assert self.root is not None
+        assert self.root is not None  # noqa: S101
         if len(data) > 20 * 1024 * 1024 or hashlib.sha256(data).hexdigest() != sha256:
             raise ToolError("ARCHIVE_STORAGE_ERROR", "File size or checksum is inconsistent.")
         if key is not None and not _KEY.fullmatch(key):

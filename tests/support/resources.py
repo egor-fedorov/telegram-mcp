@@ -15,6 +15,7 @@ from mcp_types import (
 
 from telegram_mcp.application.service import Service
 from telegram_mcp.domain.models import DownloadResult, MessageRef, ToolError
+from telegram_mcp.domain.outbound import WritePolicy
 
 MAX_BYTES = 20 * 1024 * 1024
 
@@ -30,6 +31,7 @@ def synthetic_bytes(size: int) -> bytes:
 class ResourceService:
     """Isolate the public transport seam from Telegram and application storage tests."""
 
+    outbound_policy = WritePolicy()
     writes_enabled = False
 
     def __init__(self, directory: Path, size: int = 1024) -> None:

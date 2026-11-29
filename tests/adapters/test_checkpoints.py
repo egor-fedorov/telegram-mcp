@@ -125,7 +125,7 @@ def test_corrupt_or_future_storage_is_not_silently_reset(tmp_path, damage):
     original_bytes = store.path.read_bytes()
     reopened = CheckpointStore(tmp_path / "session", clock, root=tmp_path / "state")
     try:
-        with pytest.raises(ToolError, match="CHECKPOINT_(INCOMPATIBLE|STORAGE_ERROR)"):
+        with pytest.raises(ToolError, match=r"CHECKPOINT_(INCOMPATIBLE|STORAGE_ERROR)"):
             reopened.get(saved.token, "auth", "changes")
         assert store.path.read_bytes() == original_bytes
     finally:

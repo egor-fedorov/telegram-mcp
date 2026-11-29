@@ -77,3 +77,22 @@ class SessionLease:
                 portalocker.unlock(stream)
             finally:
                 stream.close()
+
+
+def lease_state(path: Path) -> str:
+    """Probe an existing ownership lock without creating a file or modifying its ACL."""
+    lock = Path(str(path) + ".lock")
+    try:
+        if lock.is_symlink() or lock.is_junction():
+            return "unavailable"
+        fd = os.open(lock, os.O_RDWR | PRIVATE_OPEN_FLAGS)
+        with os.fdopen(fd, "r+b") as stream:
+            portalocker.lock(stream, portalocker.LOCK_EX | portalocker.LOCK_NB)
+            portalocker.unlock(stream)
+    except FileNotFoundError:
+        return "free"
+    except portalocker.exceptions.AlreadyLocked:
+        return "held"
+    except (OSError, portalocker.exceptions.LockException):
+        return "unavailable"
+    return "free"

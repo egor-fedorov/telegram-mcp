@@ -62,6 +62,9 @@ async def test_receipt_survives_revocation_without_peer_or_file_reads(tmp_path, 
         await env.store.remove_file(file.file_id)
         settings.allow_all_write_chats = settings.allow_one_off_sends = False
         settings.allow_send_files = False
+        with pytest.raises(ToolError, match="WRITES_DISABLED"):
+            await env.service.get_send_status(result.operation_id)
+        settings.allow_outbound_inspection = True
 
         async def unexpected(*args, **kwargs):
             raise AssertionError("Stored receipts must not resolve recipients")

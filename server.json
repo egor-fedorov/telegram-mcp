@@ -21,7 +21,7 @@
         {
           "type": "named",
           "name": "--python",
-          "value": "3.12"
+          "value": ">=3.12,<3.16"
         }
       ],
       "packageArguments": [

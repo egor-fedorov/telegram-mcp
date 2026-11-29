@@ -1,6 +1,5 @@
 """Configuration is read locally; no credential is exposed as an MCP argument."""
 
-import json
 import os
 import re
 import tempfile
@@ -22,6 +21,8 @@ from telegram_mcp.domain.references import is_canonical_chat_id
 
 
 class Settings(Model):
+    _source_text: str | None = PrivateAttr(default=None)
+    _baseline: dict = PrivateAttr(default_factory=dict)
     _source_path: Path | None = PrivateAttr(default=None)
     _env_overrides: frozenset[str] = PrivateAttr(default_factory=frozenset)
     _file_values: dict[str, int | str] = PrivateAttr(default_factory=dict)
@@ -36,6 +37,10 @@ class Settings(Model):
     allow_public_channel_reads: bool = False
     allow_public_channel_discovery: bool = False
     allow_attachment_downloads: bool = False
+    allow_outbound_inspection: bool = Field(default=False, strict=True)
+    outbound_audit: bool = Field(default=False, strict=True)
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "WARNING"
+    http_access_log: bool = Field(default=False, strict=True)
     allow_drafts: bool = False
     allow_send_messages: bool = False
     allow_send_files: bool = False
@@ -64,11 +69,19 @@ class Settings(Model):
         default_factory=lambda: user_data_path("telegram-mcp") / "mcp.token"
     )
 
+    @property
+    def audit_path(self) -> Path:
+        return self.session_path.with_suffix(".outbound-audit.jsonl")
+
     def private_upload_paths(self) -> tuple[Path, ...]:
+        from telegram_mcp.adapters.observability import AuditLog
+
         data = user_data_path("telegram-mcp")
         outbound = self.session_path.with_suffix(".outbound.sqlite3")
         paths: list[Path] = [
             self.http_token_path,
+            Path(str(self.http_token_path) + ".lock"),
+            *AuditLog(self.audit_path).paths(),
             config_path(),
             user_config_path("telegram-mcp"),
             user_cache_path("telegram-mcp"),
@@ -116,6 +129,7 @@ class Settings(Model):
         return WritePolicy(
             message_actions=self.message_actions,
             allow_drafts=self.allow_drafts,
+            allow_outbound_inspection=self.allow_outbound_inspection,
             allow_send_messages=self.allow_send_messages,
             allow_send_files=self.allow_send_files,
             allow_bot_callbacks=self.allow_bot_callbacks,
@@ -154,9 +168,11 @@ def validation_error(
 
 def validate_settings(settings: Settings, source: str) -> Settings:
     try:
-        validated = Settings.model_validate(settings.model_dump())
+        validated = Settings.model_validate(settings.model_dump(warnings=False))
     except ValidationError as exc:
         raise validation_error(exc, source) from None
+    validated._source_text = settings._source_text
+    validated._baseline = settings._baseline.copy()
     validated._source_path = settings._source_path
     validated._env_overrides = settings._env_overrides
     validated._file_values = dict(settings._file_values)
@@ -180,7 +196,7 @@ def local_io_error(action: str, path: Path, error: OSError) -> ToolError:
 def load_settings(path: Path | None = None) -> Settings:
     path = path or config_path()
     try:
-        content = path.read_text(encoding="utf-8")
+        content = path.read_bytes().decode("utf-8")
     except FileNotFoundError:
         content = ""
     except UnicodeError:
@@ -229,9 +245,11 @@ def load_settings(path: Path | None = None) -> Settings:
     settings.allowed_upload_directories = [
         path.expanduser().absolute() for path in settings.allowed_upload_directories
     ]
+    settings._source_text = content
     settings._source_path = path.absolute()
     settings._env_overrides = frozenset(overrides)
     settings._file_values = _file_override_values(file_data, overrides)
+    settings._baseline = _persistent_values(settings)
     return settings
 
 
@@ -247,8 +265,7 @@ def _file_override_values(
     return values
 
 
-def save_settings(settings: Settings, path: Path) -> None:
-    settings = validate_settings(settings, str(path))
+def _persistent_values(settings: Settings) -> dict:
     data = settings.model_dump(mode="json", exclude_none=True)
     if settings.api_hash:
         data["api_hash"] = settings.api_hash.get_secret_value()
@@ -257,17 +274,48 @@ def save_settings(settings: Settings, path: Path) -> None:
             data[key] = settings._file_values[key]
         else:
             data.pop(key, None)
-    actions = data.pop("message_actions")
-    lines = [f"{key} = {json.dumps(value, ensure_ascii=False)}" for key, value in data.items()]
-    lines.extend(["", "[message_actions]", f"confirmation = {json.dumps(actions['confirmation'])}"])
-    for rule in actions["rules"]:
-        lines.append("[[message_actions.rules]]")
-        lines.extend(
-            f"{key} = {json.dumps(value)}"
-            for key, value in rule.items()
-            if value or key == "require_confirmation"
-        )
-    text = "\n".join(lines) + "\n"
+    return data
+
+
+def _check_original(settings: Settings, path: Path) -> None:
+    if settings._source_path == path.absolute():
+        try:
+            current = path.read_bytes()
+        except FileNotFoundError:
+            current = b""
+        if current != (settings._source_text or "").encode("utf-8"):
+            raise ToolError("CONFIG_CHANGED", "Configuration changed on disk. Reopen it and retry.")
+
+
+def save_settings(settings: Settings, path: Path) -> None:
+    import tomlkit
+    from tomlkit.exceptions import ParseError
+
+    from telegram_mcp.adapters.session import SessionLease
+
+    settings = validate_settings(settings, str(path))
+    data = _persistent_values(settings)
+    loaded = settings._source_path == path.absolute()
+    try:
+        doc = tomlkit.parse(settings._source_text or "") if loaded else tomlkit.document()
+    except ParseError:
+        raise ToolError(
+            "INVALID_CONFIGURATION", f"{path}: the TOML editor cannot preserve this document."
+        ) from None
+    for key in settings._baseline.keys() - data.keys():
+        doc.pop(key, None)
+    for key, value in data.items():
+        if loaded and settings._baseline.get(key) == value:
+            continue
+        if key == "message_actions" and key in doc:
+            # Keep comments on unchanged subkeys when only the policy or rule list changes.
+            table = doc[key]
+            for field, item in value.items():
+                if settings._baseline.get(key, {}).get(field) != item:
+                    table[field] = item
+        else:
+            doc[key] = value
+    text = doc.as_string()
     try:
         if path.is_symlink() or path.is_junction():
             raise OSError("Configuration path cannot be a symbolic link or junction")
@@ -278,8 +326,14 @@ def save_settings(settings: Settings, path: Path) -> None:
             with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
                 protect_private_path(temp_path)
                 stream.write(text)
-            os.replace(temporary, path)
-            protect_private_path(path)
+            lease = SessionLease(path)
+            lease.acquire(conflict_message="Another local command is updating the configuration.")
+            try:
+                _check_original(settings, path)
+                os.replace(temporary, path)
+                protect_private_path(path)
+            finally:
+                lease.close()
         finally:
             with suppress(FileNotFoundError):
                 os.unlink(temporary)

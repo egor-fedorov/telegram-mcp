@@ -21,7 +21,7 @@ from tests.support.downloads import AttachmentBackend
 from tests.support.extraction import docx_bytes, pdf_bytes
 from tests.support.fakes import FakeBackend, msg
 
-SECRET = "private-secret-text"
+SECRET = "private-secret-text"  # noqa: S105 - synthetic fixture
 
 
 @pytest.mark.parametrize("kind", ["docx", "mixed-pdf"])

@@ -27,6 +27,8 @@ For documentation-only changes, check links, examples, and formatting.
 On Windows without Make, run the same checks directly:
 
 ```sh
+uv lock --check
+uv run --locked python scripts/check_registry.py
 uv run --locked --extra extraction ruff format --check .
 uv run --locked --extra extraction ruff check .
 uv run --locked --extra extraction ty check
@@ -41,7 +43,7 @@ with the extraction extra. Clean base-package probes also verify operation witho
 the optional document parsers. CI includes clean-install smoke checks.
 The matrix covers Python 3.12–3.15 on Linux and
 3.12/3.15 on macOS and Windows. The required `checks` job succeeds only when its
-dependencies succeed. No Telegram credentials or publishing secrets are needed.
+dependencies succeed. Linux 3.12 measures branch coverage and uploads coverage.xml with a 90% gate. The built MCPB lockfile is audited on pull requests, main, releases and a weekly schedule. No Telegram credentials or publishing secrets are needed.
 
 When changing transport behavior, cover standalone STDIO, authenticated local HTTP,
 and the STDIO proxy without a real Telegram account. Shared-client tests should

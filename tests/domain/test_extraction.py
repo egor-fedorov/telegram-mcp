@@ -7,7 +7,7 @@ from telegram_mcp.domain.models import ToolError
 
 
 def test_unicode_slices_reconstruct_every_character() -> None:
-    text = "😀e\u0301Привет世界\n"
+    text = "😀e\u0301Привет世界\n"  # noqa: RUF001 - intentional Unicode input
     document = ExtractedDocument(format="docx", text=text)
     offset, chunks = 0, []
     while True:

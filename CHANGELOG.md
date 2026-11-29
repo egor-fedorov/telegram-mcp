@@ -6,6 +6,12 @@ A version entry describes its target artifact. Verify publication on [PyPI](http
 
 ## [Unreleased]
 
+### Operator tooling
+
+- Advertise tools for the enabled outbound capabilities and allow opt-in read-only receipt inspection. Native draft schemas expose text arguments.
+- Preserve local TOML comments, preview configuration changes, inspect session-bound watches, restore previous text drafts by revision and rotate the shared server token offline.
+- Add private outbound audit events, configurable diagnostics and per-user autostart templates for macOS and Windows. Registry and MCPB launchers accept the tested Python range.
+
 ### Fixes
 
 - Filter authentication notices using only user-visible text and URL fields with proximity matching, eliminating false positives on drafts and messages with numeric metadata or dates while adding coverage for common OTP/2FA/passcode/confirmation-code notices.

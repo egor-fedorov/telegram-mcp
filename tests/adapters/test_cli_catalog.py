@@ -9,7 +9,7 @@ import pytest
 
 from telegram_mcp.adapters.cli import CliDependencies, configure, diagnose, load_catalog
 from telegram_mcp.adapters.config import Settings
-from telegram_mcp.domain.models import Chat, Folder, ToolError
+from telegram_mcp.domain.models import Chat, ToolError
 from tests.support.fakes import FakeBackend
 
 
@@ -42,22 +42,20 @@ async def test_catalog_command_drains_progress_and_keeps_stdout_valid_json(
     deps.backend_factory.assert_called_once()
 
 
-async def test_configure_finishes_loading_before_displaying_folders(
+async def test_configure_fetches_only_folder_names(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     backend = FakeBackend()
-    backend.catalog = AsyncMock(
-        side_effect=[
-            ToolError("CATALOG_LOADING", "Catalog refresh in progress", 1),
-            ([], [Folder(id=1, title="Ready", position=0)]),
-        ]
-    )
+    backend.catalog = AsyncMock(side_effect=AssertionError("Must not fetch dialogs"))
+    backend.folder_names = AsyncMock(return_value=[])
     monkeypatch.setattr("telegram_mcp.adapters.cli.asyncio.sleep", AsyncMock())
     monkeypatch.setattr("telegram_mcp.adapters.cli.sys.stdin.isatty", lambda: True)
     monkeypatch.setattr("builtins.input", Mock(return_value=""))
     path = tmp_path / "config.toml"
     await configure(Settings(), path, lambda _: backend)
-    assert backend.catalog.await_count == 2 and backend.closed and path.exists()
+    backend.folder_names.assert_awaited_once()
+    backend.catalog.assert_not_awaited()
+    assert backend.closed and path.exists()
 
 
 @pytest.mark.parametrize("code", ["RATE_LIMITED", "CONNECTION_ERROR", "AUTH_REQUIRED"])

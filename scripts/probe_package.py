@@ -268,7 +268,9 @@ def main() -> None:
     config = Path.cwd() / "outbound.toml"
     config.write_text(
         'mcp_schema_mode = "full"\nallow_drafts = true\n'
-        '[[message_actions.rules]]\nchat_ids = ["1"]\ntargets = ["own"]\nactions = ["edit"]\n',
+        "allow_send_messages = true\nallow_send_files = true\nallow_bot_callbacks = true\n"
+        '[[message_actions.rules]]\nchat_ids = ["1"]\ntargets = ["own"]\n'
+        'actions = ["edit", "delete_for_me"]\n',
         encoding="utf-8",
     )
     asyncio.run(probe_stdio(executable, config, args.version, contract, "full", outbound=True))

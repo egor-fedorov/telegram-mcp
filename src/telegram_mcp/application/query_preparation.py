@@ -72,7 +72,7 @@ class QuerySpec:
                 read.thread_id if isinstance(read, ThreadRead) else None,
                 self.selection.source_ref,
                 self.allow_public,
-                isinstance(read, PinnedRead) or isinstance(read, TopicRead) and read.pinned_only,
+                isinstance(read, PinnedRead) or (isinstance(read, TopicRead) and read.pinned_only),
                 read.topic_id if isinstance(read, TopicRead) else None,
                 # max_messages may grow on a cursor; every other budget input is fixed.
                 self.budget.max_sources if self.budget is not None else None,

@@ -32,7 +32,7 @@ def extract_bundle(artifact: Path, destination: Path) -> dict:
     return manifest
 
 
-def smoke(artifact: Path) -> None:
+def smoke(artifact: Path, python: str = ">=3.12,<3.16") -> None:
     env = {
         key: value
         for key, value in os.environ.items()
@@ -45,7 +45,7 @@ def smoke(artifact: Path) -> None:
         extension = root / "extension with spaces \u00e9"
         manifest = extract_bundle(artifact, extension)
         subprocess.run(
-            ["uv", "sync", "--locked", "--python", "3.12", "--directory", str(extension)],
+            ["uv", "sync", "--locked", "--python", python, "--directory", str(extension)],
             check=True,
             env=env,
             timeout=180,
@@ -79,6 +79,7 @@ def main() -> None:
     parser.add_argument(
         "--audit-only", action="store_true", help="Audit the packaged lockfile against OSV."
     )
+    parser.add_argument("--python", default=">=3.12,<3.16")
     args = parser.parse_args()
     artifact = args.bundle.resolve()
     if args.audit_only:
@@ -87,7 +88,7 @@ def main() -> None:
             extract_bundle(artifact, extension)
             subprocess.run(["uv", "audit", "--locked"], cwd=extension, check=True, timeout=180)
     else:
-        smoke(artifact)
+        smoke(artifact, args.python)
 
 
 if __name__ == "__main__":

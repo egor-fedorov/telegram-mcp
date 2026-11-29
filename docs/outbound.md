@@ -125,7 +125,7 @@ native revision is unchanged. Replacing a user-created or user-modified draft fo
 `require_draft_overwrite_confirmation`. Turning it off preserves revision checks, conflict
 detection and the previous snapshot saved locally before replacement.
 
-File drafts are deferred. The optional `file_id` argument remains recognized but returns
+Native drafts support plain text. Legacy clients that supply `file_id` receive
 `DRAFT_ATTACHMENT_UNSUPPORTED` before any file read, upload, confirmation or draft write.
 Registered files remain available for a separately confirmed `send_file`; a draft request
 never falls back to sending. Native drafts containing media or other unsupported rich
@@ -181,8 +181,7 @@ The database migration adds query indexes and timestamps for new records while p
 old JSON and all idempotency identities. Unknown legacy creation/update times stay absent;
 date filters exclude records with unknown creation times. No body or file bytes are returned
 by the list. Existing records are not evicted to make room for new ones.
-Like the other outbound tools, inspection tools are advertised while at least one write
-capability is enabled. If all are disabled, the local `operations list` CLI remains available.
+Sending, callbacks and message actions advertise receipt lookup and journal listing. Sending also advertises recipient resolution and exact send verification. Set `allow_outbound_inspection = true` to inspect and verify earlier MCP sends on a read-only server. The CLI can inspect the journal offline.
 
 - Reuse the **same key and arguments** after an interrupted send. A different payload
   under the same key fails with `IDEMPOTENCY_CONFLICT`.
@@ -282,6 +281,13 @@ files while operations need them. Payload cleanup preserves all deduplication re
 does not remove pending/unknown operation payloads. `drafts list` prints locally saved
 current and pre-replacement draft snapshots (including the last overwritten user draft)
 for offline inspection and recovery.
+
+To restore the previous native Telegram draft, preview the saved text alongside the live revision. Apply after reviewing both. The server requires draft permission and the same account and chat. A manually changed replacement triggers `DRAFT_CONFLICT`. The restored user draft retains user ownership. Telegram provides no atomic compare-and-swap during dispatch.
+
+```sh
+telegram-mcp drafts restore --chat-id=CHAT_ID
+telegram-mcp drafts restore --chat-id=CHAT_ID --apply --expected-revision=REVISION
+```
 
 ## Validation before release
 

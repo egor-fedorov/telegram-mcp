@@ -45,7 +45,7 @@ class CallbackService:
         identity = {"ref": ref.key, "button_id": button_id, "revision": revision}
         replay = await self.journal.replay(account, binding.chat_id, "callback", key, identity)
         if replay is not None:
-            assert isinstance(replay, CallbackReceipt)
+            assert isinstance(replay, CallbackReceipt)  # noqa: S101
             return replay
         button = await self._button(ref, button_id, revision)
 
@@ -70,5 +70,5 @@ class CallbackService:
             dispatch=dispatch,
             recipient=binding,
         )
-        assert isinstance(result, CallbackReceipt)
+        assert isinstance(result, CallbackReceipt)  # noqa: S101
         return result

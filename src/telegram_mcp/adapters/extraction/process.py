@@ -121,7 +121,7 @@ class DocumentParser:
         return process
 
     async def _exchange(self, process: asyncio.subprocess.Process, data: bytes) -> bytes:
-        assert process.stdin is not None and process.stdout is not None
+        assert process.stdin is not None and process.stdout is not None  # noqa: S101
         # The worker may reject startup or run out of memory before consuming stdin.
         # Read its response/exit code rather than hiding it behind a broken pipe.
         with suppress(BrokenPipeError, ConnectionResetError):

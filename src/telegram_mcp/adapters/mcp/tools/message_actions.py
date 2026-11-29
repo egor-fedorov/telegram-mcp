@@ -10,6 +10,7 @@ from telegram_mcp.adapters import wire
 from telegram_mcp.adapters.mcp.confirmation import ConfirmationRounds
 from telegram_mcp.adapters.mcp.errors import Expose
 from telegram_mcp.adapters.mcp.params import READONLY
+from telegram_mcp.adapters.mcp.registration import enabled_tool
 from telegram_mcp.adapters.tool_gate import ToolCallGate
 from telegram_mcp.adapters.wire import outbound as dto
 from telegram_mcp.application.service import Service
@@ -20,10 +21,12 @@ WRITE = ToolAnnotations(
 )
 
 
-def register(server: MCPServer[None], service: Service, expose: Expose, gate: ToolCallGate) -> None:
+def register(
+    server: MCPServer[None], service: Service, expose: Expose, gate: ToolCallGate, names: set[str]
+) -> None:
     rounds = ConfirmationRounds()
 
-    @server.tool(annotations=READONLY)
+    @enabled_tool(server, names, READONLY)
     @expose
     async def preview_message_action(
         message_ref: str | None = None, source_operation_id: str | None = None
@@ -34,7 +37,7 @@ def register(server: MCPServer[None], service: Service, expose: Expose, gate: To
         """
         return wire.encode(await service.preview_message_action(message_ref, source_operation_id))
 
-    @server.tool(annotations=WRITE)
+    @enabled_tool(server, names, WRITE)
     @rounds.wrap
     @expose
     async def edit_message(
@@ -60,7 +63,7 @@ def register(server: MCPServer[None], service: Service, expose: Expose, gate: To
             )
         )
 
-    @server.tool(annotations=WRITE)
+    @enabled_tool(server, names, WRITE)
     @rounds.wrap
     @expose
     async def delete_message(

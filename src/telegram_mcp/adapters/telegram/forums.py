@@ -47,9 +47,11 @@ class ForumGateway:
             if (
                 not isinstance(raw, (types.ForumTopic, types.ForumTopicDeleted))
                 or raw.id <= 0
-                or isinstance(raw, types.ForumTopic)
-                and not raw.short
-                and peer_id(raw.peer) != chat_id
+                or (
+                    isinstance(raw, types.ForumTopic)
+                    and not raw.short
+                    and peer_id(raw.peer) != chat_id
+                )
             ):
                 issues.append(
                     ToolError(

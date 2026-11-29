@@ -49,6 +49,7 @@ async def running_server(
     allow_attachment_downloads: bool = False,
     outbound_backend: OutboundPort | None = None,
     message_actions: ActionPolicy | None = None,
+    profile: Settings | None = None,
     port: int = 0,
 ) -> AsyncGenerator[tuple[Settings, FakeBackend]]:
     backend = backend if backend is not None else FakeBackend([msg("1", 1), msg("1", 2)])
@@ -72,6 +73,9 @@ async def running_server(
             allowed_write_chat_ids=[chat.id for chat in backend.chats] if outbound_backend else [],
             allowed_upload_directories=[tmp_path],
         )
+        if profile is not None:
+            for key in profile.model_fields_set:
+                setattr(settings, key, getattr(profile, key))
         app = create_http_app(
             build_service(
                 backend,

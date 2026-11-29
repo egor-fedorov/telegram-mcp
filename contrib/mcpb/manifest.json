@@ -27,7 +27,7 @@
         "run",
         "--locked",
         "--python",
-        "3.12",
+        ">=3.12,<3.16",
         "--directory",
         "${__dirname}",
         "server.py",
@@ -38,7 +38,7 @@
   },
   "compatibility": {
     "platforms": ["darwin", "win32", "linux"],
-    "runtimes": {"python": ">=3.12"}
+    "runtimes": {"python": ">=3.12,<3.16"}
   },
   "tools_generated": true,
   "prompts_generated": true,

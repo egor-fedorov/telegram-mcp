@@ -6,8 +6,8 @@ from unittest.mock import AsyncMock
 
 from telethon import errors
 
-TOKEN = "synthetic-private-login-token"
-PASSWORD = "synthetic-private-password"
+TOKEN = "synthetic-private-login-token"  # noqa: S105 - synthetic fixture
+PASSWORD = "synthetic-private-password"  # noqa: S105 - synthetic fixture
 USER = SimpleNamespace(bot=False)
 
 

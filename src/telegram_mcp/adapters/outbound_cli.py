@@ -11,67 +11,6 @@ from telegram_mcp.adapters.session import SessionLease
 from telegram_mcp.domain.models import ToolError
 from telegram_mcp.domain.references import is_canonical_chat_id
 
-_ACTION_CHOICES = {
-    "files": {"list", "remove"},
-    "operations": {"list", "prune-payloads"},
-    "drafts": {"list"},
-}
-
-
-def add_arguments(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--file-id", help="Registered file to remove with files remove")
-    parser.add_argument(
-        "--kind",
-        choices=["message", "file", "callback", "edit", "delete"],
-        help="Filter operations list by kind",
-    )
-    parser.add_argument(
-        "--status",
-        choices=["pending", "sent", "completed", "failed", "unknown"],
-        help="Filter operations list by status",
-    )
-    parser.add_argument(
-        "--limit",
-        type=int,
-        help="Limit number of rows returned by operations list",
-    )
-
-
-def reject_options(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
-    if args.file_id is not None:
-        parser.error("--file-id requires files remove")
-    if args.kind is not None or args.status is not None or args.limit is not None:
-        parser.error("--kind, --status, and --limit require operations list")
-
-
-def validate_arguments(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
-    choices = _ACTION_CHOICES[args.command]
-    if args.checkpoint_action not in choices:
-        parser.error(f"Use {args.command} {' or '.join(sorted(choices))}")
-    if args.all or args.include_protected:
-        parser.error("Checkpoint selectors are not supported by this command")
-    if args.checkpoint_action == "remove" and not args.file_id:
-        parser.error("files remove requires --file-id")
-    if args.file_id and args.checkpoint_action != "remove":
-        parser.error("--file-id requires files remove")
-    if args.checkpoint_action == "list" and args.apply:
-        parser.error("--apply requires a cleanup action")
-    _validate_filters(parser, args)
-
-
-def _validate_filters(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
-    if args.chat_id is not None and not (
-        args.command in ("operations", "drafts") and args.checkpoint_action == "list"
-    ):
-        parser.error(
-            "--chat-id is supported only with checkpoints prune, operations list, or drafts list"
-        )
-    has_op_filters = args.kind is not None or args.status is not None or args.limit is not None
-    if has_op_filters and not (args.command == "operations" and args.checkpoint_action == "list"):
-        parser.error("--kind, --status, and --limit require operations list")
-    if args.limit is not None and args.limit < 1:
-        parser.error("--limit must be a positive integer")
-
 
 def run(settings: Settings, args: argparse.Namespace) -> None:
     if args.chat_id is not None and not is_canonical_chat_id(args.chat_id):
@@ -100,7 +39,7 @@ async def _run(settings: Settings, args: argparse.Namespace) -> None:
 
 
 async def _run_files(store: OutboundStore, args: argparse.Namespace) -> dict[str, object]:
-    if args.checkpoint_action != "remove":
+    if args.action != "remove":
         return {"files": [file.model_dump(mode="json") for file in await store.all_files()]}
     metadata = await store.file_metadata(args.file_id)
     if metadata is None:
@@ -116,7 +55,7 @@ async def _run_files(store: OutboundStore, args: argparse.Namespace) -> dict[str
 
 
 async def _run_operations(store: OutboundStore, args: argparse.Namespace) -> dict[str, object]:
-    if args.checkpoint_action == "prune-payloads":
+    if args.action == "prune-payloads":
         count = await store.prune_payloads(apply=args.apply)
         return {
             "applied": args.apply,

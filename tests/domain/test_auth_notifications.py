@@ -16,7 +16,7 @@ from tests.support.fakes import BASE, msg
     [
         "Your login code is 12345. Do not share it.",
         "Код для входа в getmatch: 123456",
-        "Ваш код авторизации: １２３４５",
+        "Ваш код авторизации: １２３４５",  # noqa: RUF001 - intentional Unicode input
         "Код подтверждения: 12\u200b34\u200b56",
         "Sign-in link: https://example.test/login?token=abcdefghi",
         "Войти: https://example.test/?login_token=abcdefghi",
@@ -28,8 +28,8 @@ from tests.support.fakes import BASE, msg
         "Security PIN: 4829",
         "123456 is your verification code",
         "123456 — код подтверждения",
-        "СМС-код: 482910",
-        "Код из СМС: 482910",
+        "СМС-код: 482910",  # noqa: RUF001 - intentional Unicode input
+        "Код из СМС: 482910",  # noqa: RUF001 - intentional Unicode input
         "Код доступа: 482910",
         "Код безопасности: 482910",
         "Your login code is 2026",

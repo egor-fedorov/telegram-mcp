@@ -147,10 +147,8 @@ class IncrementalContext:
         date_from: datetime | None = None,
         date_to: datetime | None = None,
     ) -> PreparedRead:
-        if (
-            (chat_ref is None) == (checkpoint is None)
-            or chat_ref is not None
-            and not chat_ref.strip()
+        if (chat_ref is None) == (checkpoint is None) or (
+            chat_ref is not None and not chat_ref.strip()
         ):
             raise ToolError("INVALID_ARGUMENT", "Supply exactly one of chat_ref or checkpoint.")
         if checkpoint is not None and (date_from is not None or date_to is not None):
@@ -169,7 +167,7 @@ class IncrementalContext:
             await access.allow_explicit(state.chat_id)
             chat = await self.chats.resolve_chat(state.chat_id, refresh=True)
         else:
-            assert chat_ref is not None
+            assert chat_ref is not None  # noqa: S101
             chat = await self.chats.resolve_chat(chat_ref, refresh=True)
             await access.allow_explicit(chat.id)
             state = CheckpointState(

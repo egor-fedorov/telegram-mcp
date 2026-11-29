@@ -118,7 +118,7 @@ async def test_confirmation_rounds_reject_invalid_or_reused_approval(monkeypatch
         context.request_state = None
     elif changed == "reused":
         assert await ask("Send exact text; operation one")
-    with pytest.raises(ToolError, match="CONFIRMATION_(EXPIRED|INVALID)"):
+    with pytest.raises(ToolError, match=r"CONFIRMATION_(EXPIRED|INVALID)"):
         await ask(
             "Send different text" if changed == "description" else "Send exact text; operation one"
         )

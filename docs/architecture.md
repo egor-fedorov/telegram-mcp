@@ -20,7 +20,7 @@ not import Telethon, the MCP SDK, concrete adapters or local configuration I/O.
 
 The `adapters.mcp` package assembles the server in `server.py` (instructions, prompts,
 completion and transient resources) from feature modules in `adapters/mcp/tools/`:
-watches, changes, attachments, status, discovery, catalog and messages. Each module
+watches, changes, attachments, status, discovery, catalog, messages, outbound and message_actions. Each module
 registers its tools on the server; the registration sequence fixes the advertised
 tool order. Tool modules share parameter types and annotations from `params.py` and
 error mapping from `errors.py`. They do not import each other or the server assembly.
@@ -265,3 +265,5 @@ bound to the exact operation. The application sees a confirmation callback or a 
 round, not MCP types. HTTP enables sessions/SSE for writes; the STDIO bridge isolates
 confirmation-capable upstream calls and forwards modern round state without mixing
 clients. Default read-only tool discovery remains compact and unchanged in size.
+
+`OutboundService` supplies the outbound portion of the application facade. Its journal annotates request-local audit metadata when configured. The MCP adapter registers only the tools enabled in the local write and inspection profile. Application services check individual requests again.

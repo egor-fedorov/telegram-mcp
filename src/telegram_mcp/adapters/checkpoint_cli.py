@@ -12,46 +12,6 @@ from telegram_mcp.domain.models import ToolError
 from telegram_mcp.domain.references import is_canonical_chat_id
 
 
-def add_arguments(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument(
-        "checkpoint_action",
-        nargs="?",
-        choices=["status", "prune", "list", "remove", "prune-payloads"],
-    )
-    parser.add_argument(
-        "--chat-id",
-        help="Limit checkpoint cleanup, operations list, or drafts list to one canonical chat ID",
-    )
-    parser.add_argument(
-        "--all", action="store_true", help="Explicitly select all checkpoint sources"
-    )
-    parser.add_argument(
-        "--include-protected",
-        action="store_true",
-        help="Include active positions; invalidates their tokens",
-    )
-    parser.add_argument(
-        "--apply", action="store_true", help="Delete selected checkpoints instead of previewing"
-    )
-
-
-def validate_arguments(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
-    flags = args.chat_id is not None or args.all or args.include_protected or args.apply
-    if args.command != "checkpoints":
-        if args.checkpoint_action is not None or flags:
-            parser.error("Checkpoint arguments require the checkpoints command")
-    elif args.checkpoint_action not in ("status", "prune"):
-        parser.error("Use checkpoints status or checkpoints prune")
-    elif args.checkpoint_action == "status" and flags:
-        parser.error("Cleanup options require checkpoints prune")
-    elif args.chat_id is not None and args.all:
-        parser.error("Use --chat-id or --all, not both")
-    elif args.include_protected and args.chat_id is None and not args.all:
-        parser.error(
-            "--include-protected requires --chat-id or --all; active positions will be lost"
-        )
-
-
 def run(settings: Settings, args: argparse.Namespace) -> None:
     if args.chat_id is not None and not is_canonical_chat_id(args.chat_id):
         raise ToolError("INVALID_ARGUMENT", "--chat-id: use a canonical numeric chat ID.")
@@ -62,7 +22,7 @@ def run(settings: Settings, args: argparse.Namespace) -> None:
     try:
         result = (
             store.status()
-            if args.checkpoint_action == "status"
+            if args.action == "status"
             else store.prune(
                 chat_id=args.chat_id, include_protected=args.include_protected, apply=args.apply
             )

@@ -29,10 +29,8 @@ class FileService:
 
     def _enabled(self) -> None:
         policy = self.context.policies()
-        if not (policy.allow_drafts or policy.allow_send_files):
-            raise ToolError(
-                "WRITES_DISABLED", "Enable allow_drafts or allow_send_files to register files."
-            )
+        if not policy.allow_send_files:
+            raise ToolError("WRITES_DISABLED", "Enable allow_send_files to register files.")
 
     async def register(
         self, attachment_id: str | None = None, path: str | None = None
@@ -45,7 +43,7 @@ class FileService:
             return await self.context.store.import_local(
                 account, path, self.context.clock.utc_now()
             )
-        assert attachment_id is not None
+        assert attachment_id is not None  # noqa: S101
         stored, data = await self.attachments.extraction_input(attachment_id)
         await self.attachments.revalidate(stored)
         self._enabled()
@@ -88,7 +86,7 @@ class FileService:
             raise
         by_chat: dict[str, list[tuple[RegisteredFile, MessageRef, AttachmentKind]]] = {}
         for file in files:
-            assert file.attachment_id is not None
+            assert file.attachment_id is not None  # noqa: S101
             try:
                 ref, kind = parse_attachment_id(file.attachment_id)
             except ToolError as exc:

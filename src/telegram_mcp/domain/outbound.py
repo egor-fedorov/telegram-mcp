@@ -18,6 +18,7 @@ WriteGrant = Literal["allowlist", "one_off", "all_chats"]
 
 @dataclass(frozen=True)
 class WritePolicy:
+    allow_outbound_inspection: bool = False
     allow_drafts: bool = False
     allow_send_messages: bool = False
     allow_send_files: bool = False
@@ -31,6 +32,18 @@ class WritePolicy:
     require_draft_overwrite_confirmation: bool = True
 
     message_actions: ActionPolicy = field(default_factory=ActionPolicy)
+
+    @property
+    def sending_enabled(self) -> bool:
+        return self.allow_send_messages or self.allow_send_files
+
+    @property
+    def can_verify_sends(self) -> bool:
+        return self.sending_enabled or self.allow_outbound_inspection
+
+    @property
+    def can_inspect_journal(self) -> bool:
+        return self.can_verify_sends or self.allow_bot_callbacks or bool(self.message_actions.rules)
 
     def requires_confirmation(self, kind: str, grant: WriteGrant = "allowlist") -> bool:
         if grant == "one_off":

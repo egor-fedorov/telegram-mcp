@@ -52,7 +52,7 @@ class SendService:
         identity = request.model_dump(mode="json")
         replay = await self.journal.replay(account, binding.chat_id, kind, key, identity)
         if replay is not None:
-            assert isinstance(replay, SendReceipt)
+            assert isinstance(replay, SendReceipt)  # noqa: S101
             return replay
         file, data = await self.files.read(account, file_id) if file_id else (None, None)
 
@@ -110,7 +110,7 @@ class SendService:
             reply_ref=reply,
             before_dispatch=before_dispatch if file is not None else None,
         )
-        assert isinstance(result, SendReceipt)
+        assert isinstance(result, SendReceipt)  # noqa: S101
         return result
 
     async def _recipient(

@@ -14,7 +14,7 @@ async def test_create_rejects_large_selector_before_network_and_deduplicates_ali
         chats=[Chat(id="1", title="Selected", username="selected", type="channel")]
     )
     async with incremental_fixture(tmp_path, backend=backend) as env:
-        with pytest.raises(ToolError, match="1..20"):
+        with pytest.raises(ToolError, match=r"1\.\.20"):
             await env.service.create_watch("jobs", chat_refs=["@selected"] * 21)
         assert not backend.backend_calls
         result = await env.service.create_watch(

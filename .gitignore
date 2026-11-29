@@ -7,6 +7,7 @@ __pycache__/
 
 # Coverage and build outputs
 .coverage
+.coverage.*
 coverage.xml
 htmlcov/
 build/
@@ -16,6 +17,9 @@ dist/
 # Local secrets and configuration
 *.session*
 *.token
+*.token.lock
+*.outbound-audit.jsonl*
+config.toml.lock
 .env*
 !.env.example
 config.toml

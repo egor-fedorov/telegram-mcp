@@ -53,7 +53,7 @@ async def test_broad_grants_do_not_override_exclusions(tmp_path, mode, blocked):
             is_forum=blocked == "forum",
         )
         env.backend.chats = [chat]
-        with pytest.raises(ToolError, match="ACCESS_DENIED|WRITE_UNSUPPORTED"):
+        with pytest.raises(ToolError, match=r"ACCESS_DENIED|WRITE_UNSUPPORTED"):
             await env.service.send_message(chat.id, "Hello", "key", confirm=approve)
         assert not env.telegram.send_calls
 

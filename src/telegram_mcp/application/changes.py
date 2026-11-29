@@ -103,7 +103,7 @@ class ChangeDelivery:
         """Create the part lazily, once the pass has fixed its upper ID and date."""
         if self.part is None:
             output = self.output
-            assert output != "inline"
+            assert output != "inline"  # noqa: S101
             state = self.prepared.state
             self.part = ExportPart(
                 output,
@@ -119,7 +119,7 @@ class ChangeDelivery:
 
     def emit(self, change: Change, observation: Observation | None) -> bool:
         inline = self.output == "inline"
-        if self.result.returned_count >= self.limit or inline and self.text_left <= 0:
+        if self.result.returned_count >= self.limit or (inline and self.text_left <= 0):
             return False
         if inline:
             self._append(change)

@@ -63,6 +63,7 @@ async def test_verify_exact_own_message_after_restart_and_permission_revocation(
         assert operation.payload == {} and operation.expected_text_sha256 == text_digest(text)
         telegram = env.telegram
     settings.allow_send_messages = False
+    settings.allow_outbound_inspection = True
     settings.allow_one_off_sends = settings.allow_all_write_chats = False
     settings.allowed_chat_ids = settings.allowed_write_chat_ids = []
     async with outbound_fixture(tmp_path, settings=settings, telegram=telegram) as env:

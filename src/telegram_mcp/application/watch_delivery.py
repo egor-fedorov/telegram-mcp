@@ -32,7 +32,7 @@ class WatchDelivery:
         self, state: WatchState, authorize: Callable[[str], Awaitable[None]]
     ) -> None:
         """Recheck access and saving restrictions before replaying or saving a batch."""
-        assert state.pending is not None
+        assert state.pending is not None  # noqa: S101
         budget = self.context.budget()
         try:
             for cid in state.pending.source_ids:
@@ -48,7 +48,7 @@ class WatchDelivery:
     async def delivered(self, state: WatchState, *, verified: bool) -> WatchChangesResult:
         """Return the pending batch; never present an unverified copy as saved."""
         pending = state.pending
-        assert pending is not None
+        assert pending is not None  # noqa: S101
         saved = pending.saved_copy
         result = pending.result.model_copy(update={"saved_file": saved})
         if saved is None or verified:
@@ -73,7 +73,7 @@ class WatchDelivery:
     async def ensure_archive(self, state: WatchState, binding: str) -> None:
         """Publish one permanent copy of the pending batch and record its receipt."""
         pending, archive = state.pending, self.context.archive
-        assert pending is not None
+        assert pending is not None  # noqa: S101
         source = batch_source(state.name, pending)
         saved = pending.saved_copy
         if saved is not None:

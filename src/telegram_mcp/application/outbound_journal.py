@@ -8,6 +8,7 @@ from contextlib import nullcontext
 from datetime import timedelta
 from typing import Literal
 
+from telegram_mcp.application.audit import journal_event
 from telegram_mcp.application.outbound_access import OutboundContext, require_confirmation
 from telegram_mcp.application.outbound_ports import Confirm, ConfirmationPending
 from telegram_mcp.domain.message_actions import ActionReceipt
@@ -43,7 +44,7 @@ class OperationJournal:
         account = await self.context.backend.account_id()
         if operation_id is not None:
             return await self.context.store.lookup_operation(account, operation_id)
-        assert idempotency_key is not None
+        assert idempotency_key is not None  # noqa: S101
         operation = await self.context.store.operation(account, idempotency_key)
         if operation is None:
             raise ToolError("OPERATION_UNAVAILABLE", "Unknown operation for this account.")
@@ -117,7 +118,9 @@ class OperationJournal:
         operation = await self.context.store.operation(account, key)
         if operation is None:
             return None
-        return self._replay(operation, self.digest(kind, chat, identity))
+        receipt = self._replay(operation, self.digest(kind, chat, identity))
+        journal_event(operation, replay=receipt is not None)
+        return receipt
 
     def _replay(self, operation: OutboundOperation, digest: str) -> Receipt | None:
         if operation.request_hash != digest:
@@ -230,7 +233,7 @@ class OperationJournal:
             receipt,
         )
         result = await self._run(operation, prepare, confirm, dispatch, "message_action", lock)
-        assert isinstance(result, ActionReceipt)
+        assert isinstance(result, ActionReceipt)  # noqa: S101
         return result
 
     async def _run(
@@ -246,6 +249,7 @@ class OperationJournal:
         async with self._lock:
             operation = await self.context.store.create_operation(initial)
             replay = self._replay(operation, initial.request_hash)
+            journal_event(operation, replay=replay is not None)
             if replay is not None:
                 return replay
             self._active.add(operation.operation_id)

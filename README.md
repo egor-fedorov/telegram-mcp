@@ -68,9 +68,7 @@ Connect your client using the [client guide](https://github.com/egor-fedorov/tel
 
 For PDF/DOCX text, install `'telegram-context-mcp[extraction]==0.9.0'` in the session-owning server and enable attachment downloads. [Extraction guide](https://github.com/egor-fedorov/telegram-mcp/blob/main/docs/usage.md#extract-pdf-or-docx-text)
 
-On Linux with systemd, the optional
-[user-service setup](https://github.com/egor-fedorov/telegram-mcp/blob/main/docs/autostart.md)
-starts that server at login and keeps it running independently of a terminal.
+For startup at login on Linux, macOS or Windows, install the [user-service template](https://github.com/egor-fedorov/telegram-mcp/blob/main/docs/autostart.md) for your platform.
 
 It listens only on `http://127.0.0.1:8765/mcp`. Configure each MCP client to launch
 `telegram-mcp connect` over STDIO. This small proxy reads the local token and connects
@@ -227,6 +225,7 @@ The [0.8 validation record](https://github.com/egor-fedorov/telegram-mcp/blob/ma
 covers recipient policies, send inspection, Windows storage repair and publication.
 The [0.8.1 validation record](https://github.com/egor-fedorov/telegram-mcp/blob/main/docs/validation-0.8.1.md)
 covers the selected-source download, bundle audit and published artifacts.
+The [0.9.0 validation record](https://github.com/egor-fedorov/telegram-mcp/blob/main/docs/validation-0.9.0.md) covers message edits, deletion visibility and button URL search.
 
 The code is [MIT licensed](https://github.com/egor-fedorov/telegram-mcp/blob/main/LICENSE).
 This does not grant rights to Telegram content. Secret chats are unsupported; attachment

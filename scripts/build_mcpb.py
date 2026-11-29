@@ -151,14 +151,14 @@ def prepare(root: Path, wheel: Path, stage: Path) -> dict[str, bytes]:
     template = root / "contrib/mcpb"
     manifest: dict[str, Any] = json.loads((template / "manifest.json").read_text(encoding="utf-8"))
     manifest["version"] = version
-    manifest["compatibility"]["runtimes"]["python"] = project["requires-python"]
+    python_range = manifest["compatibility"]["runtimes"]["python"]
     files = {
         "manifest.json": (json.dumps(manifest, indent=2) + "\n").encode(),
         "server.py": (template / "server.py").read_bytes(),
         "LICENSE": (root / "LICENSE").read_bytes(),
         "wheels/" + wheel.name: wheel.read_bytes(),
         "pyproject.toml": project_toml(
-            version, project["requires-python"], wheel.name, runtime_constraints(root)
+            version, python_range, wheel.name, runtime_constraints(root)
         ).encode(),
     }
     for name, data in files.items():
