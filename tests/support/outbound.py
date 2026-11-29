@@ -77,6 +77,9 @@ class FakeOutbound:
             deep=True
         )
 
+    async def get_drafts(self, chat_ids: list[str]) -> dict[str, Draft | ToolError]:
+        return {chat_id: await self.draft(chat_id) for chat_id in chat_ids}
+
     async def save_draft(self, chat_id: str, text: str) -> None:
         self.drafts[chat_id] = Draft(
             chat_id=chat_id,

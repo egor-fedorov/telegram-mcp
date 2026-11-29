@@ -12,16 +12,24 @@ import uvicorn
 from mcp.client import Client
 from mcp.client.stdio import StdioServerParameters
 from mcp.client.streamable_http import streamable_http_client
-from mcp_types import TextContent
+from mcp_types import ElicitResult, TextContent
 from starlette.applications import Starlette
 
-from telegram_mcp.adapters.bridge import connect, create_bridge, shared_client
+from telegram_mcp.adapters.bridge import connect, create_bridge, managed_bridge, shared_client
 from telegram_mcp.adapters.config import Settings, save_settings
 from telegram_mcp.adapters.http_token import load_token
-from telegram_mcp.adapters.transport import _serve_http, create_http_app, endpoint
+from telegram_mcp.adapters.transport import (
+    STATEFUL_CONCURRENCY,
+    STATELESS_CONCURRENCY,
+    _serve_http,
+    create_http_app,
+    endpoint,
+    http_concurrency_limit,
+)
 from telegram_mcp.bootstrap import build_service
 from telegram_mcp.domain.models import ToolError
 from tests.support.fakes import FakeBackend
+from tests.support.outbound import FakeOutbound
 from tests.support.transport import authorized_http, running_server
 
 
@@ -299,3 +307,110 @@ async def test_http_runner_owns_service_close_even_when_asgi_startup_fails(
     else:
         await _serve_http(build_service(backend, settings), settings)
     assert backend.backend_calls == ["close"]
+
+
+async def test_http_concurrency_limit_scales_with_stateful_mode(tmp_path: Path) -> None:
+    readonly = build_service(FakeBackend(), Settings(session_path=tmp_path / "ro.session"))
+    writable = build_service(
+        FakeBackend(),
+        Settings(session_path=tmp_path / "rw.session", allow_send_messages=True),
+        outbound_backend=FakeOutbound(),
+    )
+    try:
+        assert http_concurrency_limit(readonly) == STATELESS_CONCURRENCY == 32
+        assert http_concurrency_limit(writable) == STATEFUL_CONCURRENCY == 64
+    finally:
+        await readonly.close()
+        await writable.close()
+
+
+async def test_managed_bridge_reuses_confirmation_session_across_calls(tmp_path: Path) -> None:
+    telegram = FakeOutbound()
+    forms: list[str] = []
+    confirmation_opens = 0
+
+    async def confirm(context, params):
+        forms.append(params.message)
+        return ElicitResult(action="accept", content={"approve": True})
+
+    async with running_server(tmp_path, outbound_backend=telegram) as (settings, _):
+
+        def open_confirmation(callback):
+            nonlocal confirmation_opens
+            confirmation_opens += 1
+            return shared_client(settings, callback)
+
+        async with managed_bridge(
+            lambda: shared_client(settings), confirmation_factory=open_confirmation
+        ) as proxy:
+            async with Client(proxy, mode="legacy", elicitation_callback=confirm) as client:
+                first_status = await client.call_tool("get_status", {})
+                assert not first_status.is_error
+                preview = await client.call_tool("resolve_recipient", {"chat_ref": "1"})
+                assert not preview.is_error
+                sent = await client.call_tool(
+                    "send_message",
+                    {"chat_ref": "1", "text": "Reused session", "idempotency_key": "reuse-1"},
+                )
+                assert not sent.is_error and sent.structured_content is not None
+                assert sent.structured_content["status"] == "sent"
+                second_status = await client.call_tool("get_status", {})
+                assert not second_status.is_error
+    assert confirmation_opens == 1
+    assert len(forms) == 1
+    assert len(telegram.send_calls) == 1
+
+
+async def test_managed_bridge_reconnects_after_http_restart_without_replaying(
+    tmp_path: Path,
+) -> None:
+    first_outbound = FakeOutbound()
+    second_outbound = FakeOutbound()
+
+    async def confirm(context, params):
+        return ElicitResult(action="accept", content={"approve": True})
+
+    async with AsyncExitStack() as stack:
+        settings, _ = await stack.enter_async_context(
+            running_server(tmp_path, outbound_backend=first_outbound)
+        )
+        port = settings.http_port
+        async with managed_bridge(
+            lambda: shared_client(settings),
+            confirmation_factory=lambda callback: shared_client(settings, callback),
+        ) as proxy:
+            async with Client(proxy, mode="legacy", elicitation_callback=confirm) as client:
+                initial = await client.call_tool("get_status", {})
+                assert not initial.is_error
+                await stack.aclose()
+                # Rotate token and start a fresh server on the same port.
+                await asyncio.to_thread(settings.http_token_path.unlink, missing_ok=True)
+                async with running_server(tmp_path, outbound_backend=second_outbound, port=port):
+                    interrupted = await client.call_tool(
+                        "send_message",
+                        {
+                            "chat_ref": "1",
+                            "text": "Do not replay",
+                            "idempotency_key": "no-replay-after-restart",
+                        },
+                    )
+                    assert interrupted.is_error
+                    assert isinstance(interrupted.content[0], TextContent)
+                    assert "SHARED_SERVER_UNAVAILABLE" in interrupted.content[0].text
+                    assert second_outbound.send_calls == []
+
+                    recovered_status = await client.call_tool("get_status", {})
+                    assert not recovered_status.is_error
+                    recovered_send = await client.call_tool(
+                        "send_message",
+                        {
+                            "chat_ref": "1",
+                            "text": "After reconnect",
+                            "idempotency_key": "after-reconnect",
+                        },
+                    )
+                    assert not recovered_send.is_error
+                    assert recovered_send.structured_content is not None
+                    assert recovered_send.structured_content["status"] == "sent"
+    assert len(second_outbound.send_calls) == 1
+    assert second_outbound.send_calls[0][1].text == "After reconnect"

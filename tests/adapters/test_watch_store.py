@@ -65,3 +65,21 @@ def test_watch_storage_is_private_and_refuses_redirection(tmp_path):
             reopened.get("jobs", "auth")
     finally:
         reopened.close()
+
+
+async def test_watch_store_is_safe_across_worker_threads(tmp_path):
+    import asyncio
+
+    store = WatchStore(tmp_path / "session", root=tmp_path / "state")
+    try:
+        states = [
+            WatchState(name=f"watch-{index}", chat_ids=["1"], started_at=BASE) for index in range(6)
+        ]
+        await asyncio.gather(*(asyncio.to_thread(store.save, item, "auth") for item in states))
+        listed = await asyncio.to_thread(store.list, "auth")
+        assert [item.name for item in listed] == [f"watch-{index}" for index in range(6)]
+        deleted = await asyncio.to_thread(store.delete, "watch-0", "auth")
+        assert deleted is True
+        assert await asyncio.to_thread(store.get, "watch-0", "auth") is None
+    finally:
+        await asyncio.to_thread(store.close)

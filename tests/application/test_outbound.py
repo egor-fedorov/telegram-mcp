@@ -542,3 +542,80 @@ async def test_draft_previous_preserves_user_draft_across_server_updates_and_coo
         still_previous = await env.store.previous_draft("101", "1")
         assert still_owned is not None and still_owned.text == "Server v2"
         assert still_previous is not None and still_previous.text == "Original user note"
+
+
+async def test_file_listing_batches_provenance_checks_by_chat_and_enforces_deadline(
+    tmp_path, monkeypatch
+):
+    from telegram_mcp.application import files as files_module
+    from telegram_mcp.application.attachment_ports import AttachmentSource
+    from telegram_mcp.domain.models import MessageRef
+
+    async with outbound_fixture(tmp_path) as env:
+        env.settings.allow_attachment_downloads = True
+        now = env.clock.utc_now()
+        local = await env.store.register("101", "local.txt", "text/plain", b"local", now)
+        f1 = await env.store.register(
+            "101", "a.txt", "text/plain", b"a", now, "1:10:document", "doc:10"
+        )
+        f2 = await env.store.register(
+            "101", "b.txt", "text/plain", b"b", now, "1:11:document", "doc:11"
+        )
+        f3 = await env.store.register(
+            "101", "c.txt", "text/plain", b"c", now, "2:20:document", "doc:20"
+        )
+        await env.store.register(
+            "101", "stale.txt", "text/plain", b"s", now, "2:21:document", "doc:old"
+        )
+        batch_calls: list[tuple[str, list[tuple[MessageRef, str]]]] = []
+
+        async def fake_prepare_batch(chat_id, items):
+            batch_calls.append((chat_id, list(items)))
+            return {
+                f"{ref.key}:{kind}": AttachmentSource(
+                    f"{ref.key}:{kind}",
+                    ref,
+                    kind,
+                    f"doc:{ref.message_id}",
+                    "file.txt",
+                    "text/plain",
+                    1,
+                )
+                for ref, kind in items
+            }
+
+        monkeypatch.setattr(env.backend, "prepare_attachments", fake_prepare_batch)
+        env.backend.backend_calls.clear()
+        listed = await env.service.list_files()
+        assert [item.file_id for item in listed.files] == [
+            f.file_id for f in sorted([local, f1, f2, f3], key=lambda item: item.file_id)
+        ]
+        assert env.backend.backend_calls.count("authorization") == 1
+        assert "prepare_attachment" not in env.backend.backend_calls
+        assert len(batch_calls) == 2
+
+        env.settings.allow_attachment_downloads = False
+        env.backend.backend_calls.clear()
+        batch_calls.clear()
+        assert (await env.service.list_files()).files == [local]
+        assert batch_calls == []
+        assert env.backend.backend_calls == []
+
+        env.settings.allow_attachment_downloads = True
+
+        async def slow_prepare(_chat_id, _items):
+            await asyncio.Event().wait()
+
+        monkeypatch.setattr(files_module, "LIST_FILES_TIMEOUT_SECONDS", 0.01)
+        monkeypatch.setattr(env.backend, "prepare_attachments", slow_prepare)
+        with pytest.raises(ToolError, match="CONNECTION_ERROR"):
+            await env.service.list_files()
+
+
+async def test_draft_locks_are_reclaimed_after_write(tmp_path):
+    import gc
+
+    async with outbound_fixture(tmp_path) as env:
+        await env.service.create_draft("1", "Temporary lock check")
+        gc.collect()
+        assert len(env.service._drafts._locks) == 0

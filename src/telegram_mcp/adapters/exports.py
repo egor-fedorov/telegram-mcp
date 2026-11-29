@@ -13,6 +13,7 @@ from telegram_mcp.adapters.temporary_files import (
     TemporaryEntry,
     TemporaryFiles,
     cache_root,
+    finish_io,
 )
 from telegram_mcp.application.change_ports import (
     EXPORT_RESOURCE_PREFIX,
@@ -72,38 +73,47 @@ class ExportStore:
             token = secrets.token_urlsafe(32)
             part = self.root / (token + ".part")
             path = self.root / (token + (".jsonl" if format == "jsonl" else ".md"))
-            try:
+            # Account for both names before IO; cancellation may happen after rename.
+            files.orphans[part] = len(data)
+            files.orphans[path] = len(data)
+
+            def write_export() -> str:
                 fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL | PRIVATE_OPEN_FLAGS, 0o600)
-                files.orphans[part] = len(data)
                 with os.fdopen(fd, "wb") as stream:
                     protect_private_path(part)
                     stream.write(data)
                     stream.flush()
                     os.fsync(stream.fileno())
                 part.replace(path)
-                del files.orphans[part]
-                files.orphans[path] = len(data)
-                result = ExportFile(
-                    format=format,
-                    name=f"telegram-{chat_id}{path.suffix}",
-                    mime_type="application/x-ndjson" if format == "jsonl" else "text/markdown",
-                    size=len(data),
-                    sha256=hashlib.sha256(data).hexdigest(),
-                    local_path=str(path),
-                    resource_uri=EXPORT_RESOURCE_PREFIX + token,
-                    expires_at=self.clock.utc_now() + timedelta(seconds=EXPORT_TTL_SECONDS),
-                )
-                files.entries[token] = TemporaryEntry(
-                    StoredExport(result, chat_id, binding),
-                    path,
-                    len(data),
-                    self.clock.monotonic() + EXPORT_TTL_SECONDS,
-                )
-                del files.orphans[path]
-                return result
+                return hashlib.sha256(data).hexdigest()
+
+            try:
+                digest = await finish_io(write_export)
             except OSError:
                 files.sweep()
                 raise _io_error() from None
+            except BaseException:
+                files.remove_orphans()
+                raise
+            result = ExportFile(
+                format=format,
+                name=f"telegram-{chat_id}{path.suffix}",
+                mime_type="application/x-ndjson" if format == "jsonl" else "text/markdown",
+                size=len(data),
+                sha256=digest,
+                local_path=str(path),
+                resource_uri=EXPORT_RESOURCE_PREFIX + token,
+                expires_at=self.clock.utc_now() + timedelta(seconds=EXPORT_TTL_SECONDS),
+            )
+            files.entries[token] = TemporaryEntry(
+                StoredExport(result, chat_id, binding),
+                path,
+                len(data),
+                self.clock.monotonic() + EXPORT_TTL_SECONDS,
+            )
+            files.orphans.pop(part, None)
+            files.orphans.pop(path, None)
+            return result
 
     @staticmethod
     def _token(uri: str) -> str:
@@ -120,10 +130,15 @@ class ExportStore:
 
     async def read(self, uri: str) -> bytes:
         async with self._files.lock:
-            entry = self._files.entry(self._token(uri))
-            return self._files.read(
-                entry, sha256=entry.stored.result.sha256, limit=MAX_EXPORT_BYTES
+            token = self._token(uri)
+            entry = self._files.entry(token)
+            data = await finish_io(
+                lambda: self._files.read(
+                    entry, sha256=entry.stored.result.sha256, limit=MAX_EXPORT_BYTES
+                )
             )
+            self._files.entry(token)
+            return data
 
     async def discard(self, uri: str) -> None:
         async with self._files.lock:

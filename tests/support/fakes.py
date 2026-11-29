@@ -226,6 +226,18 @@ class FakeBackend:
         self.backend_calls.append("prepare_attachment")
         raise ToolError("ATTACHMENT_UNAVAILABLE", "No attachment fixture is available.")
 
+    async def prepare_attachments(
+        self, chat_id: str, items: list[tuple[MessageRef, AttachmentKind]]
+    ) -> dict[str, AttachmentSource | ToolError]:
+        self.backend_calls.append("prepare_attachments")
+        results: dict[str, AttachmentSource | ToolError] = {}
+        for ref, kind in items:
+            try:
+                results[f"{ref.key}:{kind}"] = await self.prepare_attachment(ref, kind)
+            except ToolError as exc:
+                results[f"{ref.key}:{kind}"] = exc
+        return results
+
     async def download_attachment(self, source: AttachmentSource, writer: AttachmentWriter) -> None:
         self.backend_calls.append("download_attachment")
         raise ToolError("ATTACHMENT_UNAVAILABLE", "No attachment fixture is available.")

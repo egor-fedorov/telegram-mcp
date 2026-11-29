@@ -24,6 +24,13 @@ A version entry describes its target artifact. Verify publication on [PyPI](http
 - Confine the optional document extraction worker with an empty private working directory, minimal environment (omitting `HOME`/`USERPROFILE`/`TEMP`), POSIX resource limits (`RLIMIT_CPU`, `RLIMIT_FSIZE=0`, `RLIMIT_CORE=0`, `RLIMIT_NOFILE`, plus `RLIMIT_AS` on Linux), best-effort Linux Landlock filesystem/TCP/IPC sandboxing, and a memory- and process-bounded Windows Job Object.
 - Expand `Settings.private_upload_paths()` to cover the entire `user_data_path("telegram-mcp")` directory, both default and custom configuration paths, and session/outbound database files, and standardize `O_NOFOLLOW | O_BINARY` across all private file `os.open` calls.
 
+### Performance and Reliability
+
+- Raise loopback HTTP `limit_concurrency` to `32` (stateless read-only) and `64` (stateful SSE with writes enabled) so open SSE streams do not trigger spurious HTTP 503 responses ahead of `ToolCallGate`, reuse per-session confirmation clients in `connect` instead of opening a fresh HTTP/MCP session per call, and lazily reconnect `connect` on the next request after a shared HTTP server restart (reloading tokens and refreshing server version) without ever replaying an interrupted call.
+- Keep a single persistent worker-thread SQLite connection in `OutboundStore`, add `PRAGMA user_version = 1` schema versioning so DDL/index/vacuum migration runs only once, map `pydantic.ValidationError` to `OUTBOUND_INCOMPATIBLE`, and chunk `prune_payloads` into 256-row batches while skipping already-empty payloads in SQLite.
+- Offload heavy disk, `fsync`, and SHA-256 operations in `DownloadStore` and `ExportStore` off the asyncio event loop via a shared cancellation-safe `finish_io` helper, make `CheckpointStore` and `WatchStore` thread-safe (`RLock` + `check_same_thread=False`) while offloading calls from async services with `asyncio.to_thread`, and cache active session cooldowns in memory once `CheckpointStore` owns the connection.
+- Eliminate N+1 Telegram RPCs and unbounded lock growth: batch `FileService.list` provenance checks per chat with a 30-second deadline and single access load, batch `DraftService.list` in 20-peer `GetPeerDialogsRequest` calls with single-query `owned_drafts`, `WeakValueDictionary` per-chat locks, and opaque `CursorStore` pagination tokens, and cache `GetConfigRequest` in `MessageActionGateway` for 300 seconds keyed by runtime/auth generation.
+
 ## [0.9.0] - 2026-11-25
 
 ### Message actions

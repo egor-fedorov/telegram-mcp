@@ -1,18 +1,37 @@
 """Optimistic native draft updates without holding locks during user confirmation."""
 
 import asyncio
+from dataclasses import dataclass
 from datetime import timedelta
+from weakref import WeakValueDictionary
 
+from telegram_mcp.application.common import fingerprint
 from telegram_mcp.application.outbound_access import OutboundContext, require_confirmation
 from telegram_mcp.application.outbound_ports import Confirm
-from telegram_mcp.domain.models import ToolError
+from telegram_mcp.application.ports import CursorPort
+from telegram_mcp.domain.models import Issue, ToolError
 from telegram_mcp.domain.outbound import Draft, DraftList, check_text
+from telegram_mcp.domain.policy import SERVICE_NOTIFICATIONS_ID
+from telegram_mcp.domain.references import is_canonical_chat_id
+
+
+@dataclass(frozen=True)
+class DraftCursor:
+    offset: int
 
 
 class DraftService:
-    def __init__(self, context: OutboundContext):
+    def __init__(self, context: OutboundContext, cursors: CursorPort):
         self.context = context
-        self._locks: dict[str, asyncio.Lock] = {}
+        self.cursors = cursors
+        self._locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
+
+    def _chat_lock(self, chat_id: str) -> asyncio.Lock:
+        lock = self._locks.get(chat_id)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._locks[chat_id] = lock
+        return lock
 
     async def get(self, chat_ref: str) -> Draft:
         chat = await self.context.recipient(chat_ref, "allow_drafts")
@@ -22,6 +41,10 @@ class DraftService:
     async def _get(self, account: str, chat: str) -> Draft:
         current = await self.context.backend.draft(chat)
         owned = await self.context.store.owned_draft(account, chat)
+        return self._apply_ownership(current, owned)
+
+    @staticmethod
+    def _apply_ownership(current: Draft, owned: Draft | None) -> Draft:
         current.owned = owned is not None and owned.owned and current.revision == owned.revision
         if current.owned and owned is not None:
             current.file = owned.file
@@ -31,22 +54,64 @@ class DraftService:
         self.context.enabled("allow_drafts")
         if not 1 <= limit <= 100:
             raise ToolError("INVALID_ARGUMENT", "limit must be between 1 and 100.")
-        ids = sorted(set(self.context.policies().allowed_write_chat_ids))
-        if self.context.policies().allow_all_write_chats:
-            context = await self.context.access.load()
-            ids = sorted(context.allowed)
+        policy = self.context.policies()
+        if policy.allow_all_write_chats:
+            access = await self.context.access.load()
+            ids = sorted(access.allowed)
+        else:
+            access = await self.context.access.load(explicit=True)
+            ids = sorted(set(policy.allowed_write_chat_ids))
+        account = await self.context.backend.account_id()
+        fp = fingerprint([account, ids])
+        offset = 0
         if cursor is not None:
-            if cursor not in ids:
-                raise ToolError(
-                    "INVALID_CURSOR", "The draft selection has changed; restart the listing."
-                )
-            ids = ids[ids.index(cursor) + 1 :]
-        result = DraftList(drafts=[], next_cursor=ids[limit - 1] if len(ids) > limit else None)
-        for chat in ids[:limit]:
+            state = self.cursors.get(cursor, "drafts", fp)
+            if not isinstance(state, DraftCursor):
+                raise ToolError("INVALID_CURSOR", "Wrong cursor type.")
+            offset = state.offset
+        page_ids = ids[offset : offset + limit]
+        next_offset = offset + limit
+        next_cursor = (
+            self.cursors.put("drafts", fp, DraftCursor(next_offset))
+            if next_offset < len(ids)
+            else None
+        )
+        catalog_chats = {chat.id: chat for chat in access.chats}
+        issues_by_id: dict[str, Issue] = {}
+        eligible: list[str] = []
+        for chat_id in page_ids:
+            if not is_canonical_chat_id(chat_id) or chat_id == SERVICE_NOTIFICATIONS_ID:
+                issues_by_id[chat_id] = ToolError(
+                    "ACCESS_DENIED", "Telegram service notifications are inaccessible."
+                ).issue(chat_id=chat_id)
+                continue
             try:
-                result.drafts.append(await self.get(chat))
+                access.require_access(chat_id)
             except ToolError as exc:
-                result.issues.append(exc.issue(chat_id=chat))
+                issues_by_id[chat_id] = exc.issue(chat_id=chat_id)
+                continue
+            chat = catalog_chats.get(chat_id)
+            if chat is not None and chat.is_forum:
+                issues_by_id[chat_id] = ToolError(
+                    "WRITE_UNSUPPORTED", "Forum topic writes and drafts are not supported."
+                ).issue(chat_id=chat_id)
+                continue
+            eligible.append(chat_id)
+        fetched: dict[str, Draft | ToolError] = {}
+        owned_map: dict[str, Draft] = {}
+        if eligible:
+            fetched = await self.context.backend.get_drafts(eligible)
+            owned_map = await self.context.store.owned_drafts(account, eligible)
+        result = DraftList(drafts=[], next_cursor=next_cursor)
+        for chat_id in page_ids:
+            if chat_id in issues_by_id:
+                result.issues.append(issues_by_id[chat_id])
+                continue
+            outcome = fetched.get(chat_id)
+            if isinstance(outcome, ToolError):
+                result.issues.append(outcome.issue(chat_id=chat_id))
+            elif outcome is not None:
+                result.drafts.append(self._apply_ownership(outcome, owned_map.get(chat_id)))
         return result
 
     async def write(
@@ -81,7 +146,8 @@ class DraftService:
                 f"New text:\n{text}",
             )
             approved = True
-        async with self._locks.setdefault(chat.id, asyncio.Lock()):
+        lock = self._chat_lock(chat.id)
+        async with lock:
             await self.context.recipient(chat.id, "allow_drafts")
             if await self.context.backend.account_id() != account:
                 raise ToolError("ACCOUNT_CHANGED", "Account changed while preparing the draft.")

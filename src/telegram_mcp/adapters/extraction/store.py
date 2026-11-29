@@ -1,12 +1,9 @@
 """Private, expiring extraction snapshots with reserved capacity and verified reads."""
 
-import asyncio
 import hashlib
 import os
 import re
 import secrets
-from collections.abc import Callable
-from contextlib import suppress
 from datetime import timedelta
 from pathlib import Path
 
@@ -16,6 +13,7 @@ from telegram_mcp.adapters.temporary_files import (
     TemporaryEntry,
     TemporaryFiles,
     cache_root,
+    finish_io,
 )
 from telegram_mcp.application.attachment_ports import StoredAttachment
 from telegram_mcp.application.extraction_ports import (
@@ -36,20 +34,6 @@ def _expired() -> ToolError:
 
 def _io_error() -> ToolError:
     return ToolError("LOCAL_IO_ERROR", "Cannot access temporary extraction storage.")
-
-
-async def _finish_io[T](operation: Callable[[], T]) -> T:
-    """Do not let cancelled writes outlive the reservation or cleanup lock."""
-    task = asyncio.create_task(asyncio.to_thread(operation))
-    try:
-        return await asyncio.shield(task)
-    except asyncio.CancelledError:
-        while not task.done():
-            with suppress(asyncio.CancelledError):
-                await asyncio.shield(task)
-        with suppress(Exception):
-            task.result()
-        raise
 
 
 class ExtractionStore:
@@ -104,7 +88,7 @@ class ExtractionStore:
             self._files.orphans[part] = len(data)
             self._files.orphans[path] = len(data)
             try:
-                await _finish_io(lambda: self._write(part, path, data))
+                await finish_io(lambda: self._write(part, path, data))
             except OSError:
                 raise _io_error() from None
             result = StoredExtraction(
@@ -137,7 +121,7 @@ class ExtractionStore:
     async def read(self, token: str) -> ExtractedDocument:
         async with self._files.lock:
             entry = self._files.entry(token)
-            data = await _finish_io(
+            data = await finish_io(
                 lambda: self._files.read(entry, sha256=entry.stored.sha256, limit=MAX_RESULT_BYTES)
             )
             # Expiry is checked again after IO; reads never renew the TTL.

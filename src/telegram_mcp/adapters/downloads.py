@@ -15,6 +15,7 @@ from telegram_mcp.adapters.temporary_files import (
     TemporaryEntry,
     TemporaryFiles,
     cache_root,
+    finish_io,
 )
 from telegram_mcp.application.attachment_ports import (
     DOWNLOAD_SWEEP_SECONDS,
@@ -132,17 +133,31 @@ class DownloadStore:
                     "Temporary attachment storage is full. Try again later.",
                 )
             path = self.root / (secrets.token_urlsafe(32) + ".part")
-            stream: BinaryIO | None = None
-            try:
+            opened: list[BinaryIO] = []
+
+            def create_part() -> BinaryIO:
                 fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_RDWR | PRIVATE_OPEN_FLAGS, 0o600)
                 stream = os.fdopen(fd, "w+b")
+                opened.append(stream)
                 protect_private_path(path)
+                return stream
+
+            files.orphans[path] = 0
+            try:
+                stream = await finish_io(create_part)
             except OSError:
-                if stream is not None:
-                    stream.close()
-                    files.orphans[path] = 0
-                    files.remove_orphans()
+                if opened:
+                    with suppress(OSError):
+                        opened[0].close()
+                files.remove_orphans()
                 raise _io_error() from None
+            except BaseException:
+                if opened:
+                    with suppress(OSError):
+                        opened[0].close()
+                files.remove_orphans()
+                raise
+            files.orphans.pop(path, None)
             writer = _BoundedWriter(path, stream)
             self._writers.add(writer)
             return writer
@@ -150,7 +165,8 @@ class DownloadStore:
     async def commit(self, writer: AttachmentWriter, source: AttachmentSource) -> StoredAttachment:
         async with self._files.lock:
             actual = self._owned_writer(writer)
-            try:
+
+            def finalize() -> tuple[int, str, Path]:
                 actual.flush()
                 size = os.fstat(actual.stream.fileno()).st_size
                 if size > MAX_ATTACHMENT_BYTES:
@@ -170,6 +186,10 @@ class DownloadStore:
                 path = actual.path.with_suffix(".bin")
                 actual.path.replace(path)
                 actual.path = path
+                return size, digest, path
+
+            try:
+                size, digest, path = await finish_io(finalize)
             except (OSError, ValueError):
                 raise _io_error() from None
             result = DownloadResult(
@@ -225,9 +245,13 @@ class DownloadStore:
     async def read(self, token: str) -> bytes:
         async with self._files.lock:
             entry = self._files.entry(token)
-            return self._files.read(
-                entry, sha256=entry.stored.result.sha256, limit=MAX_ATTACHMENT_BYTES
+            data = await finish_io(
+                lambda: self._files.read(
+                    entry, sha256=entry.stored.result.sha256, limit=MAX_ATTACHMENT_BYTES
+                )
             )
+            self._files.entry(token)
+            return data
 
     async def close(self) -> None:
         await self._files.close(before_cleanup=self._discard_writers)

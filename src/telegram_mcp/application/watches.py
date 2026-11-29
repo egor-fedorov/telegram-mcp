@@ -10,7 +10,7 @@ from datetime import datetime
 from functools import partial
 
 from telegram_mcp.application.access import AccessContext
-from telegram_mcp.application.incremental import IncrementalContext
+from telegram_mcp.application.incremental import IncrementalContext, run_store
 from telegram_mcp.application.watch_delivery import WatchDelivery
 from telegram_mcp.application.watch_ports import WatchStorePort
 from telegram_mcp.application.watch_sweep import WatchSweep
@@ -55,15 +55,15 @@ class WatchService:
             entry.users += 1
             try:
                 async with entry.lock:
-                    self.context.check_cooldown()
+                    await self.context.check_cooldown_async()
                     yield
             finally:
                 entry.users -= 1
                 if not entry.users:
                     del self._locks[name]
 
-    def _get(self, name: str, binding: str) -> WatchState:
-        state = self.store.get(name, binding)
+    async def _get(self, name: str, binding: str) -> WatchState:
+        state = await asyncio.to_thread(self.store.get, name, binding)
         if state is None:
             raise ToolError(
                 "WATCH_NOT_FOUND", "No subscription with this name exists for this authorization."
@@ -124,14 +124,14 @@ class WatchService:
         binding = await ctx.backend.checkpoint_binding()
         ids: set[str] = set()
         for ref in chat_refs or []:
-            ctx.check_cooldown()
+            await ctx.check_cooldown_async()
             chat = await ctx.chats.resolve_chat(ref, refresh=True)
             await access.allow_explicit(chat.id)
             ids.add(chat.id)
         folders = sorted(set(folder_ids or []))
         if folders:
             select_chats(access.chats, access.folders, access.allowed, folder_ids=folders)
-        previous = self.store.get(name, binding)
+        previous = await asyncio.to_thread(self.store.get, name, binding)
         if previous:
             if (previous.chat_ids, previous.folder_ids, previous.requested_from) != (
                 sorted(ids),
@@ -154,7 +154,7 @@ class WatchService:
             started_at=date_from or ctx.clock.utc_now().replace(microsecond=0),
         )
         self._start_cycle(state, access)
-        self.store.save(state, binding)
+        await run_store(lambda: self.store.save(state, binding))
         return watch_info(state)
 
     def _start_cycle(self, state: WatchState, access: AccessContext) -> None:
@@ -184,7 +184,7 @@ class WatchService:
         position.cycle_started_at = self.context.clock.utc_now().replace(microsecond=0)
 
     async def _authorize(self, state: WatchState, access: AccessContext, chat_id: str) -> None:
-        self.context.check_cooldown()
+        await self.context.check_cooldown_async()
         if state.chat_ids:
             await access.allow_explicit(chat_id)
         else:
@@ -203,7 +203,7 @@ class WatchService:
         async with self._request(name):
             ctx = self.context
             binding = await ctx.backend.checkpoint_binding()
-            state = self._get(name, binding)
+            state = await self._get(name, binding)
             access = await ctx.access.load(explicit=not state.folder_ids)
             authorize = partial(self._authorize, state, access)
             if ack_batch_id is not None:
@@ -224,7 +224,7 @@ class WatchService:
             result = await sweep.run()
             if not result.returned_count:
                 state.position = candidate
-                self.store.save(state, binding)
+                await run_store(lambda: self.store.save(state, binding))
                 return result
             result.batch_id = secrets.token_urlsafe(32)
             state.pending = PendingDelivery(
@@ -235,7 +235,7 @@ class WatchService:
             )
             # Persist the batch and its reserved copy before writing the file, so a
             # failed or interrupted save leaves a replayable, unacknowledged batch.
-            self.store.save(state, binding)
+            await run_store(lambda: self.store.save(state, binding))
             if save:
                 await self.delivery.ensure_archive(state, binding)
             return await self.delivery.delivered(state, verified=save)
@@ -245,7 +245,7 @@ class WatchService:
         async with self._request(name):
             await self.context.chats.check_authorization()
             binding = await self.context.backend.checkpoint_binding()
-            state = self._get(name, binding)
+            state = await self._get(name, binding)
             return await self.delivery.acknowledge(state, binding, batch_id)
 
     @staticmethod
@@ -269,10 +269,12 @@ class WatchService:
         async with self.context.request():
             await self.context.chats.check_authorization()
             binding = await self.context.backend.checkpoint_binding()
-            return WatchList(watches=[watch_info(state) for state in self.store.list(binding)])
+            states = await asyncio.to_thread(self.store.list, binding)
+            return WatchList(watches=[watch_info(state) for state in states])
 
     async def delete(self, name: str) -> WatchDeletion:
         async with self._request(name):
             await self.context.chats.check_authorization()
             binding = await self.context.backend.checkpoint_binding()
-            return WatchDeletion(name=name, deleted=self.store.delete(name, binding))
+            deleted = await run_store(lambda: self.store.delete(name, binding))
+            return WatchDeletion(name=name, deleted=deleted)

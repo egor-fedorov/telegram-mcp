@@ -3,6 +3,7 @@
 import hashlib
 import os
 import sqlite3
+import threading
 from pathlib import Path
 
 from platformdirs import user_data_path
@@ -33,6 +34,7 @@ class WatchStore:
         self.path = self.root / "watches.sqlite3"
         self.maximum, self.max_bytes = maximum, max_bytes
         self._connection: sqlite3.Connection | None = None
+        self._lock = threading.RLock()
         self._closed = False
 
     def _db(self) -> sqlite3.Connection:
@@ -42,7 +44,7 @@ class WatchStore:
             return self._connection
         db = None
         try:
-            db = open_private_database(self.path)
+            db = open_private_database(self.path, check_same_thread=False)
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if version not in (0, 1):
                 raise ToolError("WATCH_INCOMPATIBLE", "Unknown subscription database version.")
@@ -70,90 +72,98 @@ class WatchStore:
             raise
 
     def get(self, name: str, binding: str) -> WatchState | None:
-        try:
-            row = (
-                self._db()
-                .execute(
-                    "SELECT payload FROM watches WHERE binding = ? AND name = ?", (binding, name)
+        with self._lock:
+            try:
+                row = (
+                    self._db()
+                    .execute(
+                        "SELECT payload FROM watches WHERE binding = ? AND name = ?",
+                        (binding, name),
+                    )
+                    .fetchone()
                 )
-                .fetchone()
-            )
-            return WatchState.model_validate_json(row[0]) if row else None
-        except ValidationError:
-            raise ToolError(
-                "WATCH_INCOMPATIBLE", "Unsupported or damaged subscription state."
-            ) from None
-        except sqlite3.Error:
-            raise storage_error() from None
+                return WatchState.model_validate_json(row[0]) if row else None
+            except ValidationError:
+                raise ToolError(
+                    "WATCH_INCOMPATIBLE", "Unsupported or damaged subscription state."
+                ) from None
+            except sqlite3.Error:
+                raise storage_error() from None
 
     def names(self, binding: str, prefix: str, limit: int) -> list[str]:
-        if self._connection is None and not self.path.exists():
-            return []  # Completion must not create a missing store.
-        try:
-            return [
-                row[0]
-                for row in self._db().execute(
-                    "SELECT name FROM watches WHERE binding = ? AND substr(name, 1, ?) = ? "
-                    "ORDER BY name LIMIT ?",
-                    (binding, len(prefix), prefix, limit),
-                )
-            ]
-        except sqlite3.Error:
-            raise storage_error() from None
+        with self._lock:
+            if self._connection is None and not self.path.exists():
+                return []  # Completion must not create a missing store.
+            try:
+                return [
+                    row[0]
+                    for row in self._db().execute(
+                        "SELECT name FROM watches WHERE binding = ? AND substr(name, 1, ?) = ? "
+                        "ORDER BY name LIMIT ?",
+                        (binding, len(prefix), prefix, limit),
+                    )
+                ]
+            except sqlite3.Error:
+                raise storage_error() from None
 
     def list(self, binding: str) -> list[WatchState]:
-        try:
-            return [
-                WatchState.model_validate_json(row[0])
-                for row in self._db().execute(
-                    "SELECT payload FROM watches WHERE binding = ? ORDER BY name", (binding,)
-                )
-            ]
-        except ValidationError:
-            raise ToolError(
-                "WATCH_INCOMPATIBLE", "Unsupported or damaged subscription state."
-            ) from None
-        except sqlite3.Error:
-            raise storage_error() from None
+        with self._lock:
+            try:
+                return [
+                    WatchState.model_validate_json(row[0])
+                    for row in self._db().execute(
+                        "SELECT payload FROM watches WHERE binding = ? ORDER BY name", (binding,)
+                    )
+                ]
+            except ValidationError:
+                raise ToolError(
+                    "WATCH_INCOMPATIBLE", "Unsupported or damaged subscription state."
+                ) from None
+            except sqlite3.Error:
+                raise storage_error() from None
 
     def save(self, state: WatchState, binding: str) -> None:
-        try:
-            payload = WatchState.model_validate(state.model_dump()).model_dump_json()
-            size = len(payload.encode("utf-8"))
-            db = self._db()
-            with db:
-                count, used = db.execute(
-                    "SELECT COUNT(*), COALESCE(SUM(size), 0) FROM watches "
-                    "WHERE NOT(binding = ? AND name = ?)",
-                    (binding, state.name),
-                ).fetchone()
-                if count >= self.maximum or used + size > self.max_bytes:
-                    raise ToolError(
-                        "WATCH_STORAGE_FULL",
-                        "Subscription quota reached; no position or pending batch was discarded.",
+        with self._lock:
+            try:
+                payload = WatchState.model_validate(state.model_dump()).model_dump_json()
+                size = len(payload.encode("utf-8"))
+                db = self._db()
+                with db:
+                    count, used = db.execute(
+                        "SELECT COUNT(*), COALESCE(SUM(size), 0) FROM watches "
+                        "WHERE NOT(binding = ? AND name = ?)",
+                        (binding, state.name),
+                    ).fetchone()
+                    if count >= self.maximum or used + size > self.max_bytes:
+                        raise ToolError(
+                            "WATCH_STORAGE_FULL",
+                            "Subscription quota reached; no position or pending batch "
+                            "was discarded.",
+                        )
+                    db.execute(
+                        "INSERT INTO watches VALUES (?, ?, ?, ?) ON CONFLICT(binding, name) "
+                        "DO UPDATE SET payload = excluded.payload, size = excluded.size",
+                        (binding, state.name, payload, size),
                     )
-                db.execute(
-                    "INSERT INTO watches VALUES (?, ?, ?, ?) ON CONFLICT(binding, name) "
-                    "DO UPDATE SET payload = excluded.payload, size = excluded.size",
-                    (binding, state.name, payload, size),
-                )
-        except (sqlite3.Error, ValidationError):
-            raise storage_error() from None
+            except (sqlite3.Error, ValidationError):
+                raise storage_error() from None
 
     def delete(self, name: str, binding: str) -> bool:
-        try:
-            db = self._db()
-            with db:
-                return bool(
-                    db.execute(
-                        "DELETE FROM watches WHERE binding = ? AND name = ?", (binding, name)
-                    ).rowcount
-                )
-        except sqlite3.Error:
-            raise storage_error() from None
+        with self._lock:
+            try:
+                db = self._db()
+                with db:
+                    return bool(
+                        db.execute(
+                            "DELETE FROM watches WHERE binding = ? AND name = ?", (binding, name)
+                        ).rowcount
+                    )
+            except sqlite3.Error:
+                raise storage_error() from None
 
     def close(self) -> None:
-        self._closed = True
-        if self._connection is not None:
-            self._connection.close()
-            self._connection = None
+        with self._lock:
+            self._closed = True
+            if self._connection is not None:
+                self._connection.close()
+                self._connection = None

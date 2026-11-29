@@ -5,12 +5,14 @@ from typing import Any
 
 from telethon import functions, types
 
-from telegram_mcp.adapters.telegram.mapping import peer_id, utc
+from telegram_mcp.adapters.telegram.mapping import is_supported_forum, peer_id, utc
 from telegram_mcp.adapters.telegram.metadata import normalize_entities
 from telegram_mcp.adapters.telegram.runtime import TelegramRuntime
 from telegram_mcp.domain.auth_notifications import authentication_notice_in
 from telegram_mcp.domain.models import ToolError, message_auth_fragments
 from telegram_mcp.domain.outbound import Draft
+
+DRAFT_BATCH_SIZE = 20
 
 
 def normalize_draft(chat: str, raw: Any) -> Draft:
@@ -73,6 +75,52 @@ class DraftGateway:
             None,
         )
         return normalize_draft(chat, raw)
+
+    async def get_many(self, chat_ids: list[str]) -> dict[str, Draft | ToolError]:
+        if not chat_ids:
+            return {}
+        client = await self.runtime.ensure()
+        results: dict[str, Draft | ToolError] = {}
+        resolved: list[tuple[str, Any]] = []
+        for chat in dict.fromkeys(chat_ids):
+            try:
+                peer = await self.runtime.call(client.get_input_entity(int(chat)))
+            except ToolError as exc:
+                if exc.code in ("INVALID_REFERENCE", "ACCESS_DENIED"):
+                    results[chat] = exc
+                    continue
+                raise
+            resolved.append((chat, peer))
+        for start in range(0, len(resolved), DRAFT_BATCH_SIZE):
+            batch = resolved[start : start + DRAFT_BATCH_SIZE]
+            response = await self.runtime.call(
+                client(
+                    functions.messages.GetPeerDialogsRequest(
+                        peers=[types.InputDialogPeer(peer) for _, peer in batch],
+                    )
+                )
+            )
+            forums = {
+                peer_id(entity)
+                for entity in getattr(response, "chats", ())
+                if is_supported_forum(entity)
+            }
+            drafts_by_chat = {
+                peer_id(dialog.peer): dialog.draft
+                for dialog in response.dialogs
+                if isinstance(dialog, types.Dialog)
+            }
+            for chat, _ in batch:
+                if chat in forums:
+                    results[chat] = ToolError(
+                        "WRITE_UNSUPPORTED", "Forum topic writes and drafts are not supported."
+                    )
+                    continue
+                try:
+                    results[chat] = normalize_draft(chat, drafts_by_chat.get(chat))
+                except ToolError as exc:
+                    results[chat] = exc
+        return results
 
     async def save(self, chat: str, text: str) -> None:
         client = await self.runtime.ensure()

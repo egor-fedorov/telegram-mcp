@@ -331,3 +331,85 @@ async def test_callback_observation_is_bounded_to_same_peer_and_handler_is_remov
         ]
     client.assert_awaited_once()
     client.remove_event_handler.assert_called_once_with(client.add_event_handler.call_args.args[0])
+
+
+async def test_draft_gateway_get_many_batches_by_20_and_excludes_forums():
+    from types import SimpleNamespace
+
+    from telethon import utils
+
+    forum_channel = types.Channel(
+        id=99,
+        title="Forum",
+        photo=types.ChatPhotoEmpty(),
+        date=BASE,
+        access_hash=9,
+        megagroup=True,
+        forum=True,
+    )
+    forum_id = str(utils.get_peer_id(forum_channel))
+    chat_ids = [str(index) for index in range(1, 24)] + [forum_id, "24"]
+
+    client = AsyncMock()
+    client.is_connected = Mock(return_value=True)
+
+    async def input_entity(cid: int):
+        if cid == int(forum_id):
+            return types.InputPeerChannel(99, 9)
+        return types.InputPeerUser(cid, cid * 10)
+
+    client.get_input_entity.side_effect = input_entity
+    batch_sizes: list[int] = []
+
+    def respond(request):
+        assert isinstance(request, functions.messages.GetPeerDialogsRequest)
+        batch_sizes.append(len(request.peers))
+        dialogs = []
+        chats = []
+        for item in request.peers:
+            peer = item.peer
+            if isinstance(peer, types.InputPeerChannel):
+                chats.append(forum_channel)
+                dialogs.append(
+                    types.Dialog(
+                        peer=types.PeerChannel(99),
+                        top_message=1,
+                        read_inbox_max_id=0,
+                        read_outbox_max_id=0,
+                        unread_count=0,
+                        unread_mentions_count=0,
+                        unread_reactions_count=0,
+                        unread_poll_votes_count=0,
+                        notify_settings=types.PeerNotifySettings(),
+                        draft=types.DraftMessage(message="Forum draft", date=BASE),
+                    )
+                )
+            else:
+                text = "Your login code: 123456" if peer.user_id == 24 else f"Draft {peer.user_id}"
+                dialogs.append(
+                    types.Dialog(
+                        peer=types.PeerUser(peer.user_id),
+                        top_message=1,
+                        read_inbox_max_id=0,
+                        read_outbox_max_id=0,
+                        unread_count=0,
+                        unread_mentions_count=0,
+                        unread_reactions_count=0,
+                        unread_poll_votes_count=0,
+                        notify_settings=types.PeerNotifySettings(),
+                        draft=types.DraftMessage(message=text, date=BASE),
+                    )
+                )
+        return SimpleNamespace(dialogs=dialogs, chats=chats, users=[])
+
+    client.side_effect = respond
+    gateway = DraftGateway(TelegramRuntime(Settings(), client=client))
+    results = await gateway.get_many(chat_ids)
+    assert batch_sizes == [20, 5]
+    forum_outcome = results[forum_id]
+    assert isinstance(forum_outcome, ToolError) and forum_outcome.code == "WRITE_UNSUPPORTED"
+    auth_outcome = results["24"]
+    assert isinstance(auth_outcome, ToolError) and auth_outcome.code == "AUTH_NOTIFICATION_FILTERED"
+    for index in range(1, 24):
+        item = results[str(index)]
+        assert not isinstance(item, ToolError) and item.text == f"Draft {index}"

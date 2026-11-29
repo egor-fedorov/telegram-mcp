@@ -280,3 +280,131 @@ async def test_private_upload_paths_blocks_user_data_dir_and_both_configs(tmp_pa
                 await store.import_local("one", str(secret), BASE)
     finally:
         await store.close()
+
+
+async def test_outbound_store_persists_connection_and_sets_user_version(tmp_path, monkeypatch):
+    import sqlite3
+    from contextlib import closing
+
+    from telegram_mcp.adapters import outbound_store
+
+    opens = 0
+    original_open = outbound_store.open_private_database
+
+    def counting_open(path):
+        nonlocal opens
+        opens += 1
+        return original_open(path)
+
+    monkeypatch.setattr(outbound_store, "open_private_database", counting_open)
+    store = OutboundStore(tmp_path / "account.session")
+    try:
+        assert opens == 0
+        await store.register("one", "a.txt", "text/plain", b"alpha", BASE)
+        assert len(await store.files("one")) == 1
+        first_draft = Draft(chat_id="1", text="D1", revision="r1", exists=True, owned=True)
+        second_draft = Draft(chat_id="2", text="D2", revision="r2", exists=True, owned=True)
+        await store.save_draft("one", first_draft, first_draft)
+        await store.save_draft("one", second_draft, second_draft)
+        batch = await store.owned_drafts("one", ["1", "2", "3"])
+        assert set(batch) == {"1", "2"} and batch["1"].text == "D1" and batch["2"].text == "D2"
+        assert opens == 1
+        with closing(sqlite3.connect(store.path)) as db:
+            assert db.execute("PRAGMA user_version").fetchone()[0] == 1
+    finally:
+        await store.close()
+
+
+async def test_outbound_store_rejects_unknown_version_and_corrupt_records(tmp_path):
+    import sqlite3
+    from contextlib import closing
+
+    def write_unknown_version(path):
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute("PRAGMA user_version = 99")
+
+    future_store = OutboundStore(tmp_path / "future.session")
+    write_unknown_version(future_store.path)
+    try:
+        with pytest.raises(ToolError, match="OUTBOUND_INCOMPATIBLE"):
+            await future_store.files("one")
+    finally:
+        await future_store.close()
+
+    corrupt_store = OutboundStore(tmp_path / "corrupt.session")
+    try:
+        await corrupt_store.register("one", "ok.txt", "text/plain", b"ok", BASE)
+
+        def corrupt_rows(path):
+            with closing(sqlite3.connect(path)) as db, db:
+                db.execute("UPDATE files SET metadata = '{not-valid'")
+                db.execute(
+                    "INSERT INTO operations (id, account, key, value, status) "
+                    "VALUES ('bad', 'one', 'bad', '{not-valid', 'sent')"
+                )
+
+        corrupt_rows(corrupt_store.path)
+        with pytest.raises(ToolError, match="OUTBOUND_INCOMPATIBLE"):
+            await corrupt_store.files("one")
+        with pytest.raises(ToolError, match="OUTBOUND_INCOMPATIBLE"):
+            await corrupt_store.prune_payloads(apply=False)
+    finally:
+        await corrupt_store.close()
+
+
+async def test_prune_payloads_batches_beyond_chunk_size_and_skips_empty_payloads(tmp_path):
+    store = OutboundStore(tmp_path / "account.session")
+    try:
+        for index in range(270):
+            await store.create_operation(
+                OutboundOperation(
+                    operation_id=f"sent-{index}",
+                    account_id="one",
+                    idempotency_key=f"sent-{index}",
+                    kind="message",
+                    request_hash=f"hash-{index}",
+                    payload={"text": f"secret-{index}"},
+                    chat_id="1",
+                    random_id=index + 1,
+                    dispatched=True,
+                    receipt=SendReceipt(operation_id=f"sent-{index}", status="sent", chat_id="1"),
+                )
+            )
+        for index in range(30):
+            await store.create_operation(
+                OutboundOperation(
+                    operation_id=f"empty-{index}",
+                    account_id="one",
+                    idempotency_key=f"empty-{index}",
+                    kind="message",
+                    request_hash=f"empty-hash-{index}",
+                    payload={},
+                    chat_id="1",
+                    random_id=index + 1000,
+                    dispatched=True,
+                    receipt=SendReceipt(operation_id=f"empty-{index}", status="sent", chat_id="1"),
+                )
+            )
+        await store.create_operation(
+            OutboundOperation(
+                operation_id="pending-1",
+                account_id="one",
+                idempotency_key="pending-1",
+                kind="message",
+                request_hash="pending-hash",
+                payload={"text": "keep-me"},
+                chat_id="1",
+                random_id=9999,
+                dispatched=False,
+                receipt=SendReceipt(operation_id="pending-1", status="pending", chat_id="1"),
+            )
+        )
+        assert await store.prune_payloads(apply=False) == 270
+        assert await store.prune_payloads(apply=True) == 270
+        assert await store.prune_payloads(apply=True) == 0
+        pending = await store.operation("one", "pending-1")
+        assert pending is not None and pending.payload == {"text": "keep-me"}
+        pruned = await store.operation("one", "sent-269")
+        assert pruned is not None and pruned.payload == {}
+    finally:
+        await store.close()

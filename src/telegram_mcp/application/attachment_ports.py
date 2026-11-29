@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
-from telegram_mcp.domain.models import DownloadResult, MessageRef
+from telegram_mcp.domain.models import DownloadResult, MessageRef, ToolError
 
 MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
 MAX_DOWNLOAD_BYTES = 100 * 1024 * 1024
@@ -40,6 +40,9 @@ class AttachmentPort(Protocol):
     async def prepare_attachment(
         self, ref: MessageRef, kind: AttachmentKind
     ) -> AttachmentSource: ...
+    async def prepare_attachments(
+        self, chat_id: str, items: list[tuple[MessageRef, AttachmentKind]]
+    ) -> dict[str, AttachmentSource | ToolError]: ...
     async def download_attachment(
         self, source: AttachmentSource, writer: AttachmentWriter
     ) -> None: ...

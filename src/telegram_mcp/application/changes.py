@@ -2,7 +2,7 @@
 
 from telegram_mcp.application.change_ports import MAX_EXPORT_BYTES, Observation
 from telegram_mcp.application.change_reader import advance_changes
-from telegram_mcp.application.incremental import IncrementalContext, PreparedRead
+from telegram_mcp.application.incremental import IncrementalContext, PreparedRead, run_store
 from telegram_mcp.domain.archiving import ArchiveSource
 from telegram_mcp.domain.changes import (
     Change,
@@ -59,7 +59,11 @@ class ChangesService:
             )
             result.upper_message_id = state.upper_id
             result.tracked_count = len(state.seen)
-            receipt = ctx.checkpoints.put(state, prepared.binding, retain=checkpoint, pending=True)
+            receipt = await run_store(
+                lambda: ctx.checkpoints.put(
+                    state, prepared.binding, retain=checkpoint, pending=True
+                )
+            )
             result.next_checkpoint, result.checkpoint_expires_at = receipt.token, receipt.expires_at
             part = (
                 delivery.export_part()

@@ -490,3 +490,24 @@ def test_windows_permission_error_is_redacted(monkeypatch: pytest.MonkeyPatch, t
     with pytest.raises(OSError, match="Cannot restrict private storage") as caught:
         private_paths.protect_private_path(path)
     assert "synthetic private path" not in str(caught.value)
+
+
+async def test_commit_and_read_run_off_event_loop(
+    store: DownloadStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import threading
+
+    loop_thread = threading.get_ident()
+    seen_threads: list[int] = []
+    original_sha256 = hashlib.sha256
+
+    def tracking_sha256(*args, **kwargs):
+        seen_threads.append(threading.get_ident())
+        return original_sha256(*args, **kwargs)
+
+    monkeypatch.setattr(downloads.hashlib, "sha256", tracking_sha256)
+    monkeypatch.setattr(temporary_files.hashlib, "sha256", tracking_sha256)
+    stored = await save(store, b"offloaded-bytes")
+    assert await store.read(token(stored.result.resource_uri)) == b"offloaded-bytes"
+    assert len(seen_threads) == 2
+    assert all(tid != loop_thread for tid in seen_threads)

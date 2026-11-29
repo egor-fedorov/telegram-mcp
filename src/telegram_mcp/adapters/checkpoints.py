@@ -5,6 +5,7 @@ import os
 import re
 import secrets
 import sqlite3
+import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -44,6 +45,8 @@ class CheckpointStore:
         self.clock = clock
         self.maximum, self.max_bytes = maximum, max_bytes
         self._connection: sqlite3.Connection | None = None
+        self._lock = threading.RLock()
+        self._cooldowns: dict[str, datetime | None] = {}
         self._closed = False
         self._writer_initialized = False
 
@@ -54,10 +57,11 @@ class CheckpointStore:
             return self._connection
         connection = None
         try:
-            connection = open_private_database(self.path)
+            connection = open_private_database(self.path, check_same_thread=False)
             _migrate(connection)
             connection.execute("PRAGMA secure_delete = ON")
             self._connection = connection
+            self._cooldowns.clear()
             return connection
         except (OSError, sqlite3.Error):
             if connection is not None:
@@ -71,36 +75,38 @@ class CheckpointStore:
     def get(self, token: str, binding: str, kind: str) -> CheckpointState:
         if not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
             raise ToolError("INVALID_CHECKPOINT", "Invalid checkpoint token.")
-        try:
-            row = (
-                self._db()
-                .execute(
-                    "SELECT binding, kind, expires, payload FROM checkpoints "
-                    "WHERE token = ? AND published = 1",
-                    (token,),
+        with self._lock:
+            try:
+                row = (
+                    self._db()
+                    .execute(
+                        "SELECT binding, kind, expires, payload FROM checkpoints "
+                        "WHERE token = ? AND published = 1",
+                        (token,),
+                    )
+                    .fetchone()
                 )
-                .fetchone()
-            )
-            if row is None or row[2] <= self.clock.utc_now().timestamp():
+                if row is None or row[2] <= self.clock.utc_now().timestamp():
+                    raise ToolError(
+                        "CHECKPOINT_EXPIRED",
+                        "Checkpoint expired or an old version was evicted. Recover the missing "
+                        "period with get_history/export_history; a new baseline skips "
+                        "old messages.",
+                    )
+                if row[0] != binding or row[1] != kind:
+                    raise ToolError(
+                        "CHECKPOINT_MISMATCH", "Checkpoint belongs to another session or tool."
+                    )
+                state = CheckpointState.model_validate_json(row[3])
+                if state.kind != kind:
+                    raise ToolError("CHECKPOINT_INCOMPATIBLE", "Checkpoint kind is inconsistent.")
+                return state
+            except ValidationError:
                 raise ToolError(
-                    "CHECKPOINT_EXPIRED",
-                    "Checkpoint expired or an old version was evicted. Recover the missing "
-                    "period with get_history/export_history; a new baseline skips old messages.",
-                )
-            if row[0] != binding or row[1] != kind:
-                raise ToolError(
-                    "CHECKPOINT_MISMATCH", "Checkpoint belongs to another session or tool."
-                )
-            state = CheckpointState.model_validate_json(row[3])
-            if state.kind != kind:
-                raise ToolError("CHECKPOINT_INCOMPATIBLE", "Checkpoint kind is inconsistent.")
-            return state
-        except ValidationError:
-            raise ToolError(
-                "CHECKPOINT_INCOMPATIBLE", "Unsupported or damaged checkpoint state."
-            ) from None
-        except sqlite3.Error:
-            raise _storage_error() from None
+                    "CHECKPOINT_INCOMPATIBLE", "Unsupported or damaged checkpoint state."
+                ) from None
+            except sqlite3.Error:
+                raise _storage_error() from None
 
     def put(
         self,
@@ -114,62 +120,68 @@ class CheckpointStore:
         now = self.clock.utc_now()
         expires = now + timedelta(seconds=CHECKPOINT_TTL_SECONDS)
         token = secrets.token_urlsafe(32)
-        try:
-            db = self._db()
-            self._initialize_writer(db)
-            with db:
-                db.execute("DELETE FROM checkpoints WHERE expires <= ?", (now.timestamp(),))
-                db.execute("DELETE FROM cooldowns WHERE until <= ?", (now.timestamp(),))
-                replacement = (
-                    _unused_baseline(db, binding, state.chat_id)
-                    if retain is None and state.kind == "changes"
-                    else None
-                )
-                candidate = retain if retain is not None else replacement
-                previous = None
-                if candidate is not None:
-                    previous = self.get(candidate, binding, state.kind)
-                    if previous.chat_id != state.chat_id:
-                        raise ToolError("CHECKPOINT_MISMATCH", "Checkpoint source has changed.")
-                if retain is not None:
-                    # A caller has used this position. Keep it protected even if
-                    # a later file publication fails and the caller must retry.
-                    db.execute("UPDATE checkpoints SET baseline = 0 WHERE token = ?", (retain,))
-                if (
-                    candidate is not None
-                    and previous is not None
-                    and _unchanged_head(db, candidate, previous, state)
-                ):
-                    db.execute(
-                        "UPDATE checkpoints SET expires = ? WHERE token = ?",
-                        (expires.timestamp(), candidate),
+        with self._lock:
+            try:
+                db = self._db()
+                self._initialize_writer(db)
+                with db:
+                    db.execute("DELETE FROM checkpoints WHERE expires <= ?", (now.timestamp(),))
+                    db.execute("DELETE FROM cooldowns WHERE until <= ?", (now.timestamp(),))
+                    self._cooldowns = {
+                        key: until
+                        for key, until in self._cooldowns.items()
+                        if until is not None and until > now
+                    }
+                    replacement = (
+                        _unused_baseline(db, binding, state.chat_id)
+                        if retain is None and state.kind == "changes"
+                        else None
                     )
-                    return CheckpointReceipt(candidate, expires)
-                self._make_room(db, size, retain, replacement)
-                db.execute(
-                    "INSERT INTO checkpoints VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)",
-                    (
-                        token,
-                        binding,
-                        state.kind,
-                        expires.timestamp(),
-                        payload,
-                        size,
-                        retain,
-                        int(not pending),
-                        int(retain is None and state.kind == "changes"),
-                        state.chat_id,
-                        replacement,
-                    ),
-                )
-                if not pending and retain is not None:
-                    db.execute("UPDATE checkpoints SET head = 0 WHERE token = ?", (retain,))
-                if not pending:
-                    self._publish_baseline(db, token)
-                    self._trim(db)
-        except sqlite3.Error:
-            raise _storage_error() from None
-        return CheckpointReceipt(token, expires)
+                    candidate = retain if retain is not None else replacement
+                    previous = None
+                    if candidate is not None:
+                        previous = self.get(candidate, binding, state.kind)
+                        if previous.chat_id != state.chat_id:
+                            raise ToolError("CHECKPOINT_MISMATCH", "Checkpoint source has changed.")
+                    if retain is not None:
+                        # A caller has used this position. Keep it protected even if
+                        # a later file publication fails and the caller must retry.
+                        db.execute("UPDATE checkpoints SET baseline = 0 WHERE token = ?", (retain,))
+                    if (
+                        candidate is not None
+                        and previous is not None
+                        and _unchanged_head(db, candidate, previous, state)
+                    ):
+                        db.execute(
+                            "UPDATE checkpoints SET expires = ? WHERE token = ?",
+                            (expires.timestamp(), candidate),
+                        )
+                        return CheckpointReceipt(candidate, expires)
+                    self._make_room(db, size, retain, replacement)
+                    db.execute(
+                        "INSERT INTO checkpoints VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)",
+                        (
+                            token,
+                            binding,
+                            state.kind,
+                            expires.timestamp(),
+                            payload,
+                            size,
+                            retain,
+                            int(not pending),
+                            int(retain is None and state.kind == "changes"),
+                            state.chat_id,
+                            replacement,
+                        ),
+                    )
+                    if not pending and retain is not None:
+                        db.execute("UPDATE checkpoints SET head = 0 WHERE token = ?", (retain,))
+                    if not pending:
+                        self._publish_baseline(db, token)
+                        self._trim(db)
+            except sqlite3.Error:
+                raise _storage_error() from None
+            return CheckpointReceipt(token, expires)
 
     def _payload(self, state: CheckpointState) -> tuple[str, int]:
         try:
@@ -229,21 +241,22 @@ class CheckpointStore:
 
     def confirm(self, token: str) -> None:
         """Publish a receipt only after its associated files have been created."""
-        try:
-            db = self._db()
-            with db:
-                row = db.execute(
-                    "SELECT parent, published FROM checkpoints WHERE token = ?", (token,)
-                ).fetchone()
-                if row is None:
-                    raise _storage_error()
-                if not row[1]:
-                    db.execute("UPDATE checkpoints SET head = 0 WHERE token = ?", (row[0],))
-                    db.execute("UPDATE checkpoints SET published = 1 WHERE token = ?", (token,))
-                    self._publish_baseline(db, token)
-                    self._trim(db)
-        except sqlite3.Error:
-            raise _storage_error() from None
+        with self._lock:
+            try:
+                db = self._db()
+                with db:
+                    row = db.execute(
+                        "SELECT parent, published FROM checkpoints WHERE token = ?", (token,)
+                    ).fetchone()
+                    if row is None:
+                        raise _storage_error()
+                    if not row[1]:
+                        db.execute("UPDATE checkpoints SET head = 0 WHERE token = ?", (row[0],))
+                        db.execute("UPDATE checkpoints SET published = 1 WHERE token = ?", (token,))
+                        self._publish_baseline(db, token)
+                        self._trim(db)
+            except sqlite3.Error:
+                raise _storage_error() from None
 
     @staticmethod
     def _publish_baseline(db: sqlite3.Connection, token: str) -> None:
@@ -284,108 +297,137 @@ class CheckpointStore:
 
     def discard(self, token: str) -> None:
         """Discard an unpublished receipt without touching the caller's input."""
-        try:
-            db = self._db()
-            with db:
-                db.execute("DELETE FROM checkpoints WHERE token = ? AND published = 0", (token,))
-        except sqlite3.Error:
-            raise _storage_error() from None
+        with self._lock:
+            try:
+                db = self._db()
+                with db:
+                    db.execute(
+                        "DELETE FROM checkpoints WHERE token = ? AND published = 0", (token,)
+                    )
+            except sqlite3.Error:
+                raise _storage_error() from None
 
     def status(self) -> dict[str, object]:
         """Local metadata only; callers must own the session lease for maintenance."""
-        try:
-            rows = (
-                self._db()
-                .execute(
-                    "SELECT chat_id, kind, COUNT(*), SUM(size), SUM(head), SUM(baseline), "
-                    "SUM(expires <= ?) FROM checkpoints "
-                    "GROUP BY chat_id, kind ORDER BY chat_id, kind",
-                    (self.clock.utc_now().timestamp(),),
+        with self._lock:
+            try:
+                rows = (
+                    self._db()
+                    .execute(
+                        "SELECT chat_id, kind, COUNT(*), SUM(size), SUM(head), SUM(baseline), "
+                        "SUM(expires <= ?) FROM checkpoints "
+                        "GROUP BY chat_id, kind ORDER BY chat_id, kind",
+                        (self.clock.utc_now().timestamp(),),
+                    )
+                    .fetchall()
                 )
-                .fetchall()
-            )
-            keys = ("chat_id", "kind", "count", "bytes", "protected", "unused_baselines", "expired")
-            return {
-                "count": sum(row[2] for row in rows),
-                "bytes": sum(row[3] for row in rows),
-                "maximum": self.maximum,
-                "max_bytes": self.max_bytes,
-                "sources": [dict(zip(keys, row, strict=True)) for row in rows],
-            }
-        except sqlite3.Error:
-            raise _storage_error() from None
+                keys = (
+                    "chat_id",
+                    "kind",
+                    "count",
+                    "bytes",
+                    "protected",
+                    "unused_baselines",
+                    "expired",
+                )
+                return {
+                    "count": sum(row[2] for row in rows),
+                    "bytes": sum(row[3] for row in rows),
+                    "maximum": self.maximum,
+                    "max_bytes": self.max_bytes,
+                    "sources": [dict(zip(keys, row, strict=True)) for row in rows],
+                }
+            except sqlite3.Error:
+                raise _storage_error() from None
 
     def prune(
         self, *, chat_id: str | None = None, include_protected: bool = False, apply: bool = False
     ) -> dict[str, object]:
         """Preview or explicitly delete selected snapshots, never watches or cooldowns."""
-        try:
-            db = self._db()
-            condition = (
-                "(? IS NULL OR chat_id = ?) AND (? OR head = 0 OR expires <= ? OR published = 0)"
-            )
-            args = (chat_id, chat_id, include_protected, self.clock.utc_now().timestamp())
-            with db:
-                count, size = db.execute(
-                    f"SELECT COUNT(*), COALESCE(SUM(size), 0) FROM checkpoints WHERE {condition}",
-                    args,
-                ).fetchone()
-                if apply:
-                    db.execute(f"DELETE FROM checkpoints WHERE {condition}", args)
-            return {"applied": apply, "selected_count": count, "selected_bytes": size}
-        except sqlite3.Error:
-            raise _storage_error() from None
+        with self._lock:
+            try:
+                db = self._db()
+                condition = (
+                    "(? IS NULL OR chat_id = ?) "
+                    "AND (? OR head = 0 OR expires <= ? OR published = 0)"
+                )
+                args = (chat_id, chat_id, include_protected, self.clock.utc_now().timestamp())
+                with db:
+                    count, size = db.execute(
+                        f"SELECT COUNT(*), COALESCE(SUM(size), 0) "
+                        f"FROM checkpoints WHERE {condition}",
+                        args,
+                    ).fetchone()
+                    if apply:
+                        db.execute(f"DELETE FROM checkpoints WHERE {condition}", args)
+                return {"applied": apply, "selected_count": count, "selected_bytes": size}
+            except sqlite3.Error:
+                raise _storage_error() from None
 
     def retry_at(self, binding: str) -> datetime | None:
-        if self._closed:
-            raise _storage_error()
-        connection = self._connection
-        owned = False
-        try:
-            if connection is None:
-                if not self.path.exists():
-                    return None
-                # This read precedes ownership of the Telegram session. In
-                # particular, do not migrate an old server's live schema here.
-                connection = open_private_database(self.path)
-                owned = True
-                version = connection.execute("PRAGMA user_version").fetchone()[0]
-                if version not in (0, 1, 2, 3):
-                    raise ToolError(
-                        "CHECKPOINT_INCOMPATIBLE", "Unknown checkpoint database version."
-                    )
-                if (
-                    version == 0
-                    and not connection.execute("SELECT name FROM sqlite_master").fetchone()
-                ):
-                    return None
-            row = connection.execute(
-                "SELECT until FROM cooldowns WHERE binding = ?", (binding,)
-            ).fetchone()
-            return datetime.fromtimestamp(row[0], UTC) if row else None
-        except (OSError, sqlite3.Error, ValueError, OverflowError):
-            raise _storage_error() from None
-        finally:
-            if owned and connection is not None:
-                connection.close()
+        with self._lock:
+            if self._closed:
+                raise _storage_error()
+            connection = self._connection
+            if connection is not None and binding in self._cooldowns:
+                return self._cooldowns[binding]
+            owned = False
+            try:
+                if connection is None:
+                    if not self.path.exists():
+                        return None
+                    # This read precedes ownership of the Telegram session. In
+                    # particular, do not migrate an old server's live schema here.
+                    connection = open_private_database(self.path, check_same_thread=False)
+                    owned = True
+                    version = connection.execute("PRAGMA user_version").fetchone()[0]
+                    if version not in (0, 1, 2, 3):
+                        raise ToolError(
+                            "CHECKPOINT_INCOMPATIBLE", "Unknown checkpoint database version."
+                        )
+                    if (
+                        version == 0
+                        and not connection.execute("SELECT name FROM sqlite_master").fetchone()
+                    ):
+                        return None
+                row = connection.execute(
+                    "SELECT until FROM cooldowns WHERE binding = ?", (binding,)
+                ).fetchone()
+                until = datetime.fromtimestamp(row[0], UTC) if row else None
+                if not owned:
+                    self._cooldowns[binding] = until
+                return until
+            except (OSError, sqlite3.Error, ValueError, OverflowError):
+                raise _storage_error() from None
+            finally:
+                if owned and connection is not None:
+                    connection.close()
 
     def defer(self, binding: str, until: datetime) -> None:
-        try:
-            db = self._db()
-            with db:
-                db.execute(
-                    "INSERT INTO cooldowns VALUES (?, ?) ON CONFLICT(binding) "
-                    "DO UPDATE SET until = MAX(cooldowns.until, excluded.until)",
-                    (binding, until.timestamp()),
+        with self._lock:
+            try:
+                db = self._db()
+                with db:
+                    db.execute(
+                        "INSERT INTO cooldowns VALUES (?, ?) ON CONFLICT(binding) "
+                        "DO UPDATE SET until = MAX(cooldowns.until, excluded.until)",
+                        (binding, until.timestamp()),
+                    )
+                existing = self._cooldowns.get(binding)
+                resolved = datetime.fromtimestamp(until.timestamp(), UTC)
+                self._cooldowns[binding] = (
+                    resolved if existing is None or resolved > existing else existing
                 )
-        except sqlite3.Error:
-            raise _storage_error() from None
+            except sqlite3.Error:
+                raise _storage_error() from None
 
     def close(self) -> None:
-        self._closed = True
-        if self._connection is not None:
-            self._connection.close()
-            self._connection = None
+        with self._lock:
+            self._closed = True
+            self._cooldowns.clear()
+            if self._connection is not None:
+                self._connection.close()
+                self._connection = None
 
 
 def _migrate(connection: sqlite3.Connection) -> None:

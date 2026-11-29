@@ -18,6 +18,12 @@ from telegram_mcp.application.service import Service
 from telegram_mcp.domain.models import ToolError
 
 HOST = "127.0.0.1"
+STATELESS_CONCURRENCY = 32
+STATEFUL_CONCURRENCY = 64
+
+
+def http_concurrency_limit(service: Service) -> int:
+    return STATEFUL_CONCURRENCY if service.writes_enabled else STATELESS_CONCURRENCY
 
 
 def endpoint(settings: Settings) -> str:
@@ -110,7 +116,7 @@ async def _run_http(service: Service, settings: Settings) -> None:
             app,
             host=HOST,
             port=settings.http_port,
-            limit_concurrency=16,
+            limit_concurrency=http_concurrency_limit(service),
             access_log=False,
             log_level="warning",
         )

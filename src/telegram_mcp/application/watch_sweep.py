@@ -106,7 +106,7 @@ class WatchSweep:
             return False
         except ToolError as exc:
             candidate.errors[cid] = (
-                self.ctx.temporary_issue(exc, cid) if exc.retryable else exc.issue(cid)
+                await self.ctx.temporary_issue(exc, cid) if exc.retryable else exc.issue(cid)
             )
             if exc.retryable and cid in candidate.remaining:
                 # A batch probe failed before this source was consumed.

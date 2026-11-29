@@ -230,3 +230,32 @@ async def test_fresh_folder_metadata_rechecks_dynamic_and_explicit_membership():
     assert await action_folders(runtime, "7", "101", {7}) == {7}
     folder.exclude_peers = [types.InputPeerUser(7, 2)]
     assert await action_folders(runtime, "7", "101", {7}) == set()
+
+
+async def test_get_config_is_cached_within_ttl_and_invalidated_on_generation_change():
+    gateway, ref, _, client, _ = make()
+    config_calls = 0
+    original = client.side_effect
+
+    def counting_respond(request):
+        nonlocal config_calls
+        if isinstance(request, functions.help.GetConfigRequest):
+            config_calls += 1
+        return original(request)
+
+    client.side_effect = counting_respond
+    await gateway.inspect(ref, "101")
+    await gateway.inspect(ref, "101")
+    assert config_calls == 1
+
+    gateway.runtime.clock.time += 301
+    await gateway.inspect(ref, "101")
+    assert config_calls == 2
+
+    gateway.runtime.generation += 1
+    await gateway.inspect(ref, "101")
+    assert config_calls == 3
+
+    gateway.runtime.auth_generation += 1
+    await gateway.inspect(ref, "101")
+    assert config_calls == 4

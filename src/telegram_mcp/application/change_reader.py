@@ -59,7 +59,7 @@ async def advance_changes(
         if isolate_errors and not exc.retryable:
             scan.issues.append(exc.issue(state.chat_id))
         else:
-            scan.issues.append(ctx.temporary_issue(exc, state.chat_id))
+            scan.issues.append(await ctx.temporary_issue(exc, state.chat_id))
     return scan
 
 

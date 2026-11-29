@@ -283,3 +283,35 @@ async def test_get_chat_checks_send_permission_with_single_resolve_and_surfaces_
             await env.service.get_chat("1")
         assert caught.value.retry_after == 2
         assert env.backend.resolve_calls == [("1", True)]
+
+
+async def test_list_drafts_uses_opaque_cursors_and_batches_requests(tmp_path, monkeypatch):
+    settings = Settings(allow_drafts=True, allow_all_write_chats=True, allowed_chat_ids=["1", "2"])
+    async with outbound_fixture(tmp_path, settings=settings) as env:
+        batch_calls: list[list[str]] = []
+        owned_batch_calls: list[list[str]] = []
+        original_get_drafts = env.telegram.get_drafts
+        original_owned_drafts = env.store.owned_drafts
+
+        async def counting_get_drafts(chat_ids):
+            batch_calls.append(list(chat_ids))
+            return await original_get_drafts(chat_ids)
+
+        async def counting_owned_drafts(account, chat_ids):
+            owned_batch_calls.append(list(chat_ids))
+            return await original_owned_drafts(account, chat_ids)
+
+        monkeypatch.setattr(env.telegram, "get_drafts", counting_get_drafts)
+        monkeypatch.setattr(env.store, "owned_drafts", counting_owned_drafts)
+
+        first = await env.service.list_drafts(limit=1)
+        assert first.next_cursor is not None and first.next_cursor not in {"1", "2"}
+        second = await env.service.list_drafts(limit=1, cursor=first.next_cursor)
+        assert [d.chat_id for d in first.drafts + second.drafts] == ["1", "2"]
+        assert second.next_cursor is None
+        assert batch_calls == [["1"], ["2"]]
+        assert owned_batch_calls == [["1"], ["2"]]
+
+        env.settings.allowed_chat_ids = ["1"]
+        with pytest.raises(ToolError, match="CURSOR_MISMATCH"):
+            await env.service.list_drafts(limit=1, cursor=first.next_cursor)

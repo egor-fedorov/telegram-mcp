@@ -143,6 +143,10 @@ class ArtifactProbeFake(ProbeFake):
         assert ref.chat_id in self.selected
         return await self.attachment.prepare_attachment(ref, kind)
 
+    async def prepare_attachments(self, chat_id, items):
+        assert chat_id in self.selected
+        return await self.attachment.prepare_attachments(chat_id, items)
+
     async def download_attachment(self, source, writer):
         assert source.message_ref.chat_id in self.selected
         return await self.attachment.download_attachment(source, writer)

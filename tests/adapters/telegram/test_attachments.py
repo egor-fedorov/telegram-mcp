@@ -462,3 +462,43 @@ async def test_runtime_timeout_override_keeps_structured_connection_error() -> N
 
     with pytest.raises(ToolError, match="CONNECTION_ERROR"):
         await backend.runtime.call(blocked(), timeout_seconds=0.001)
+
+
+async def test_prepare_attachments_batches_per_chat_and_isolates_item_errors() -> None:
+    backend, client = adapter()
+    valid = message(id=7)
+    auth_notice = message(id=8, message="Your login code: 123456")
+    client.get_messages.return_value = [valid, auth_notice, None]
+    items: list[tuple[MessageRef, AttachmentKind]] = [
+        (MessageRef(chat_id=REF.chat_id, message_id=7), "document"),
+        (MessageRef(chat_id=REF.chat_id, message_id=8), "document"),
+        (MessageRef(chat_id=REF.chat_id, message_id=9), "document"),
+    ]
+    results = await backend.prepare_attachments(REF.chat_id, items)
+    client.get_entity.assert_awaited_once()
+    client.get_messages.assert_awaited_once()
+    assert client.get_messages.call_args.kwargs["ids"] == [7, 8, 9]
+    ok = results[f"{REF.chat_id}:7:document"]
+    assert not isinstance(ok, ToolError) and ok.identity == "document:10"
+    filtered = results[f"{REF.chat_id}:8:document"]
+    assert isinstance(filtered, ToolError) and filtered.code == "AUTH_NOTIFICATION_FILTERED"
+    missing = results[f"{REF.chat_id}:9:document"]
+    assert isinstance(missing, ToolError) and missing.code == "ATTACHMENT_UNAVAILABLE"
+
+    # Chat-level noforwards rejects all items without calling get_messages.
+    protected_backend, protected_client = adapter()
+    protected_client.get_entity.return_value = types.Channel(
+        id=123,
+        title="Protected",
+        photo=types.ChatPhotoEmpty(),
+        date=BASE,
+        access_hash=1,
+        noforwards=True,
+    )
+    protected = await protected_backend.prepare_attachments(REF.chat_id, items)
+    protected_client.get_entity.assert_awaited_once()
+    protected_client.get_messages.assert_not_awaited()
+    assert all(
+        isinstance(value, ToolError) and value.code == "ATTACHMENT_PROTECTED"
+        for value in protected.values()
+    )

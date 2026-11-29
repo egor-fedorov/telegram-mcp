@@ -49,10 +49,13 @@ async def running_server(
     allow_attachment_downloads: bool = False,
     outbound_backend: OutboundPort | None = None,
     message_actions: ActionPolicy | None = None,
+    port: int = 0,
 ) -> AsyncGenerator[tuple[Settings, FakeBackend]]:
     backend = backend if backend is not None else FakeBackend([msg("1", 1), msg("1", 2)])
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
-        listener.bind(("127.0.0.1", 0))
+        if sys.platform != "win32":
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        listener.bind(("127.0.0.1", port))
         settings = Settings(
             allowed_chat_ids=[chat.id for chat in backend.chats],
             session_path=tmp_path / "account.session",

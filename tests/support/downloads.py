@@ -42,6 +42,19 @@ class AttachmentBackend(FakeBackend):
             raise self.prepare_error
         return replace(self.source, attachment_id=f"{ref.key}:{kind}", message_ref=ref, kind=kind)
 
+    async def prepare_attachments(
+        self, chat_id: str, items: list[tuple[MessageRef, AttachmentKind]]
+    ) -> dict[str, AttachmentSource | ToolError]:
+        self.backend_calls.append("prepare_attachments")
+        if self.prepare_error:
+            return {f"{ref.key}:{kind}": self.prepare_error for ref, kind in items}
+        return {
+            f"{ref.key}:{kind}": replace(
+                self.source, attachment_id=f"{ref.key}:{kind}", message_ref=ref, kind=kind
+            )
+            for ref, kind in items
+        }
+
     async def download_attachment(self, source: AttachmentSource, writer: AttachmentWriter) -> None:
         self.backend_calls.append("download_attachment")
         self.downloads += 1

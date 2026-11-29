@@ -10,7 +10,7 @@ import secrets
 from collections.abc import Awaitable, Callable
 from functools import partial
 
-from telegram_mcp.application.incremental import BudgetExhausted, IncrementalContext
+from telegram_mcp.application.incremental import BudgetExhausted, IncrementalContext, run_store
 from telegram_mcp.application.watch_ports import WatchStorePort
 from telegram_mcp.domain.archiving import ArchiveSource
 from telegram_mcp.domain.models import Issue, SavedFile, ToolError
@@ -82,7 +82,7 @@ class WatchDelivery:
             pending.archive = None  # Rebuild a missing or damaged copy from the batch.
         if pending.archive is None:
             pending.archive = BatchArchive(key=secrets.token_urlsafe(32))
-            self.store.save(state, binding)
+            await run_store(lambda: self.store.save(state, binding))
         data = batch_jsonl(state.name, pending)
         digest = hashlib.sha256(data).hexdigest()
 
@@ -103,10 +103,10 @@ class WatchDelivery:
                 raise
             # Never reuse a reserved location that holds different data.
             pending.archive = BatchArchive(key=secrets.token_urlsafe(32))
-            self.store.save(state, binding)
+            await run_store(lambda: self.store.save(state, binding))
             saved = await publish(pending.archive.key)
         pending.archive.saved_file = saved
-        self.store.save(state, binding)
+        await run_store(lambda: self.store.save(state, binding))
 
     async def acknowledge(
         self, state: WatchState, binding: str, batch_id: str
@@ -138,7 +138,7 @@ class WatchDelivery:
         state.position = pending.position
         state.pending = None
         state.last_acknowledged = batch_id
-        self.store.save(state, binding)
+        await run_store(lambda: self.store.save(state, binding))
         return WatchAcknowledgement(name=state.name, batch_id=batch_id)
 
 

@@ -119,3 +119,34 @@ async def test_export_store_rejects_redirected_root_and_output(tmp_path):
         assert list(target.iterdir()) == []
     finally:
         await store.close()
+
+
+async def test_save_and_read_run_off_event_loop(tmp_path, monkeypatch):
+    import threading
+
+    from telegram_mcp.adapters import exports, temporary_files
+
+    loop_thread = threading.get_ident()
+    write_threads: list[int] = []
+    read_threads: list[int] = []
+    original_fsync = os.fsync
+    original_sha256 = hashlib.sha256
+
+    def tracking_fsync(fd: int) -> None:
+        write_threads.append(threading.get_ident())
+        original_fsync(fd)
+
+    def tracking_read_sha256(*args, **kwargs):
+        read_threads.append(threading.get_ident())
+        return original_sha256(*args, **kwargs)
+
+    store = ExportStore(tmp_path / "session", FakeClock(), root=tmp_path / "exports")
+    monkeypatch.setattr(exports.os, "fsync", tracking_fsync)
+    monkeypatch.setattr(temporary_files.hashlib, "sha256", tracking_read_sha256)
+    try:
+        saved = await store.save(b"export-body", "jsonl", "1", "auth")
+        assert await store.read(saved.resource_uri) == b"export-body"
+    finally:
+        await store.close()
+    assert write_threads and all(tid != loop_thread for tid in write_threads)
+    assert read_threads and all(tid != loop_thread for tid in read_threads)
