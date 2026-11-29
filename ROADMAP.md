@@ -10,9 +10,11 @@ are preserved in [docs/specs](docs/specs/README.md); current behavior is describ
 [usage](docs/usage.md) and [configuration](docs/configuration.md). Future milestones
 need a concrete contract before implementation; no delivery dates are assigned.
 
-### Operator tooling after 0.9.0
+### 0.10.0 operator tooling
 
 Capability-specific tool registration, local configuration editing, watch maintenance, draft recovery and optional outbound auditing are implemented. CI measures branch coverage, audits the distributed MCPB lock and checks platform-specific startup templates. See [operator commands](docs/configuration.md#local-operator-commands) and [autostart](docs/autostart.md).
+
+The [0.10.0 validation record](docs/validation-0.10.0.md) includes tool counts for five permission profiles and live checks on a selected Telegram source.
 
 ### 0.8.1 maintenance and subsequent work
 

@@ -6,6 +6,8 @@ A version entry describes its target artifact. Verify publication on [PyPI](http
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-11-29
+
 ### Operator tooling
 
 - Advertise tools for the enabled outbound capabilities and allow opt-in read-only receipt inspection. Native draft schemas expose text arguments.
@@ -36,6 +38,11 @@ A version entry describes its target artifact. Verify publication on [PyPI](http
 - Keep a single persistent worker-thread SQLite connection in `OutboundStore`, add `PRAGMA user_version = 1` schema versioning so DDL/index/vacuum migration runs only once, map `pydantic.ValidationError` to `OUTBOUND_INCOMPATIBLE`, and chunk `prune_payloads` into 256-row batches while skipping already-empty payloads in SQLite.
 - Offload heavy disk, `fsync`, and SHA-256 operations in `DownloadStore` and `ExportStore` off the asyncio event loop via a shared cancellation-safe `finish_io` helper, make `CheckpointStore` and `WatchStore` thread-safe (`RLock` + `check_same_thread=False`) while offloading calls from async services with `asyncio.to_thread`, and cache active session cooldowns in memory once `CheckpointStore` owns the connection.
 - Eliminate N+1 Telegram RPCs and unbounded lock growth: batch `FileService.list` provenance checks per chat with a 30-second deadline and single access load, batch `DraftService.list` in 20-peer `GetPeerDialogsRequest` calls with single-query `owned_drafts`, `WeakValueDictionary` per-chat locks, and opaque `CursorStore` pagination tokens, and cache `GetConfigRequest` in `MessageActionGateway` for 300 seconds keyed by runtime/auth generation.
+
+### Upgrade
+
+- Upgrade the session-owning server, keeping the `[extraction]` extra if installed. Restart the server and reconnect clients to refresh their tool lists.
+- To inspect past sends after disabling writes, set `allow_outbound_inspection = true` locally. The default read-only profile continues to advertise 23 tools.
 
 ## [0.9.0] - 2026-11-25
 
