@@ -36,6 +36,8 @@ class SendService:
         reply_to: str | None = None,
         confirm: Confirm | None = None,
     ) -> SendReceipt:
+        if file_id is not None and not file_id.strip():
+            raise ToolError("INVALID_ARGUMENT", "file_id must identify a registered file.")
         check_text(text, file=file_id is not None)
         check_key(key)
         kind = "file" if file_id is not None else "message"
@@ -54,7 +56,9 @@ class SendService:
         if replay is not None:
             assert isinstance(replay, SendReceipt)  # noqa: S101
             return replay
-        file, data = await self.files.read(account, file_id) if file_id else (None, None)
+        file, data = (
+            await self.files.read(account, file_id) if file_id is not None else (None, None)
+        )
 
         async def validate(operation: OutboundOperation) -> None:
             nonlocal data

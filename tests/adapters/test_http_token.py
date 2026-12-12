@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from telegram_mcp.adapters import http_token
-from telegram_mcp.adapters.http_token import load_token
+from telegram_mcp.adapters.http_token import load_token, rotate_token
 from telegram_mcp.domain.models import ToolError
 from tests.support.windows_acl import assert_windows_token_acl
 
@@ -58,6 +58,50 @@ def test_token_permission_failure_removes_empty_new_file(
         load_token(path, create=True)
     assert not path.exists()
     assert "synthetic-private-path" not in str(caught.value)
+
+
+@pytest.mark.parametrize("data", [b"unrelated", b"a" * 43 + b"\n" * 1024, b"\xff", b""])
+def test_http_owner_and_rotation_preserve_non_token_files(tmp_path, data):
+    path = tmp_path / "existing"
+    path.write_bytes(data)
+    original = path.stat()
+    with pytest.raises(ToolError, match="HTTP_TOKEN_ERROR"):
+        load_token(path, create=True)
+    with pytest.raises(ToolError, match="HTTP_TOKEN_ERROR"):
+        rotate_token(path, 0)
+    assert path.read_bytes() == data
+    assert path.stat().st_mode == original.st_mode
+    assert not list(tmp_path.glob(".mcp-token-*"))
+
+
+def test_http_owner_rejects_a_hard_link_to_a_valid_token(tmp_path):
+    path = tmp_path / "token"
+    initial = load_token(path, create=True)
+    alias = tmp_path / "alias"
+    try:
+        alias.hardlink_to(path)
+    except OSError:
+        pytest.skip("Hard links unavailable")
+    with pytest.raises(ToolError, match="HTTP_TOKEN_ERROR"):
+        rotate_token(alias, 0)
+    assert alias.samefile(path) and alias.read_text().strip() == initial
+
+
+def test_rotate_token_does_not_replace_a_changed_target(tmp_path, monkeypatch):
+    path = tmp_path / "token"
+    rotate_token(path, 0)
+    assert len(load_token(path)) == 43
+    original = http_token.protect_token
+
+    def replace_before_commit(temporary: Path) -> None:
+        original(temporary)
+        path.write_text("changed")
+
+    monkeypatch.setattr(http_token, "protect_token", replace_before_commit)
+    with pytest.raises(ToolError, match="HTTP_TOKEN_ERROR"):
+        rotate_token(path, 0)
+    assert path.read_text() == "changed"
+    assert not list(tmp_path.glob(".mcp-token-*"))
 
 
 def test_http_token_rejects_symlink_path(tmp_path: Path) -> None:

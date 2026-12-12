@@ -23,6 +23,7 @@ OUTBOUND_POLICY_DEFAULTS = {
 def test_outbound_policy_defaults_and_local_only_roundtrip(tmp_path, monkeypatch, name, default):
     path = tmp_path / "config.toml"
     monkeypatch.setenv("TELEGRAM_" + name.upper(), str(not default).lower())
+    path.touch()
     assert getattr(load_settings(path), name) is default
     settings = Settings.model_validate({name: not default})
     save_settings(settings, path)

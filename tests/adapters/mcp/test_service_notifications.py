@@ -11,7 +11,49 @@ from telegram_mcp.adapters.config import Settings
 from telegram_mcp.adapters.mcp import create_server
 from telegram_mcp.adapters.telegram import TelegramBackend, TelegramRuntime
 from telegram_mcp.bootstrap import build_service
+from telegram_mcp.domain.models import Chat
 from tests.support.fakes import BASE
+
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+async def test_mixed_message_batch_isolates_invalid_and_forbidden_items(tmp_path, mode) -> None:
+    settings = Settings(session_path=tmp_path / "account.session", allow_all_chats=True)
+    telegram = AsyncMock()
+    telegram.is_connected = lambda: True
+    telegram.get_messages.return_value = [
+        types.Message(id=mid, peer_id=types.PeerUser(1), date=BASE, message=f"post {mid}")
+        for mid in (3, 1)
+    ]
+    backend = TelegramBackend(
+        settings,
+        runtime=TelegramRuntime(settings, client=telegram),
+        chat_cache={"1": Chat(id="1", title="Friend", type="private")},
+    )
+    refs = [
+        "1:1",
+        "https://[",
+        {"chat_id": "1", "message_id": 3},
+        {"chat_id": "1", "message_id": True},
+        "777000:1",
+        {"chat_id": "1", "message_id": 2**31},
+        "1:" + "9" * 5000,
+        "1:1",
+    ]
+    async with Client(create_server(build_service(backend, settings)), mode=mode) as client:
+        result = await client.call_tool("get_messages", {"refs": refs})
+        assert not result.is_error and result.structured_content is not None
+        data = result.structured_content
+        assert [m["message_ref"] for m in data["messages"]] == ["1:1", "1:3", "1:1"]
+        assert [(i["input_index"], i["code"]) for i in data["issues"]] == [
+            (1, "INVALID_REFERENCE"),
+            (3, "INVALID_REFERENCE"),
+            (4, "ACCESS_DENIED"),
+            (5, "INVALID_REFERENCE"),
+            (6, "INVALID_REFERENCE"),
+        ]
+        assert data["issues"][2]["message_ref"] == "777000:1"
+        telegram.get_entity.assert_not_awaited()
+        telegram.get_messages.assert_awaited_once_with(1, ids=[1, 3])
 
 
 @pytest.mark.parametrize("mode", ["auto", "legacy"])

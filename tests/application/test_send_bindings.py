@@ -158,7 +158,7 @@ async def test_one_off_confirmation_pins_identity_and_parallel_replays(tmp_path)
         task = asyncio.create_task(
             env.service.send_message("@recruiter", "Hello", "key", confirm=confirm)
         )
-        await entered.wait()
+        await asyncio.wait_for(entered.wait(), timeout=10)
         env.backend.chats[0].username = "renamed"
         env.backend.chats.append(
             Chat(id="3", title="New owner", type="private", username="recruiter")

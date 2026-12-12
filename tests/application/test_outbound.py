@@ -50,7 +50,7 @@ async def test_duplicate_while_awaiting_approval_does_not_ask_or_send_twice(tmp_
 
     async with outbound_fixture(tmp_path) as env:
         task = asyncio.create_task(env.service.send_message("1", "One", "key", confirm=confirm))
-        await entered.wait()
+        await asyncio.wait_for(entered.wait(), timeout=10)
         duplicate = await env.service.send_message("1", "One", "key", confirm=approve)
         assert duplicate.status == "pending" and not env.telegram.send_calls
         release.set()
@@ -147,12 +147,13 @@ async def test_cancel_after_remote_send_remains_unknown_and_reuses_random_id(tmp
 
         monkeypatch.setattr(env.telegram, "send", lose_reply)
         task = asyncio.create_task(env.service.send_message("1", "Hello", "key", confirm=approve))
-        await sent.wait()
+        await asyncio.wait_for(sent.wait(), timeout=10)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
         op = await env.store.operation("101", "key")
         assert op.receipt.status == "unknown" and op.dispatched
+        assert op.payload["text"] == "Hello"
         monkeypatch.setattr(env.telegram, "send", original)
         recovered = await env.service.send_message("1", "Hello", "key")
         assert recovered.status == "sent" and recovered.operation_id == op.operation_id
@@ -169,13 +170,29 @@ async def test_cancel_during_confirmation_never_dispatches(tmp_path):
 
     async with outbound_fixture(tmp_path) as env:
         task = asyncio.create_task(env.service.send_message("1", "Hello", "key", confirm=waiting))
-        await entered.wait()
+        await asyncio.wait_for(entered.wait(), timeout=10)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
         operation = await env.store.operation("101", "key")
         assert not operation.dispatched and operation.receipt.status == "failed"
         assert not env.telegram.send_calls
+    async with outbound_fixture(tmp_path) as reopened:
+        stored = await reopened.store.operation("101", "key")
+        assert stored.payload == {} and stored.receipt == operation.receipt
+        assert await reopened.store.prune_payloads(apply=False) == 0
+        assert await reopened.service.send_message("1", "Hello", "key") == stored.receipt
+        assert not reopened.telegram.send_calls
+
+
+@pytest.mark.parametrize("file_id", ["", "  \t"])
+async def test_blank_file_id_rejected_before_preparing_send(tmp_path, file_id):
+    async with outbound_fixture(tmp_path) as env:
+        with pytest.raises(ToolError, match="INVALID_ARGUMENT"):
+            await env.service.send_file("1", file_id, "Caption", "key", confirm=approve)
+        assert not env.backend.backend_calls
+        assert await env.store.operation("101", "key") is None
+        assert not env.telegram.upload_calls and not env.telegram.send_calls
 
 
 async def test_registered_file_keeps_original_bytes_and_receipt_after_removal(tmp_path):
@@ -215,6 +232,7 @@ async def test_file_upload_failure_or_cancel_never_marks_operation_dispatched(tm
         assert pending.status == "pending" and pending.retry_at is not None
         op_wait = await env.store.operation("101", "upload-wait")
         assert op_wait is not None and not op_wait.dispatched and env.telegram.send_calls == []
+        assert op_wait.payload["file_id"] == file.file_id
         env.clock.now += timedelta(seconds=31)
 
         entered = asyncio.Event()
@@ -228,13 +246,14 @@ async def test_file_upload_failure_or_cancel_never_marks_operation_dispatched(tm
         task = asyncio.create_task(
             env.service.send_file("1", file.file_id, "CV", "upload-cancel", confirm=approve)
         )
-        await entered.wait()
+        await asyncio.wait_for(entered.wait(), timeout=10)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
         op_cancel = await env.store.operation("101", "upload-cancel")
         assert op_cancel is not None and not op_cancel.dispatched
         assert op_cancel.receipt.status == "failed" and env.telegram.send_calls == []
+        assert op_cancel.payload == {}
 
         # Failure during SendMediaRequest stays unknown; retry upload errors never downgrade it.
         env.telegram.upload_file = original_upload
@@ -317,6 +336,38 @@ async def test_text_draft_can_be_cleared(tmp_path):
         assert not draft.has_media and draft.file is None and draft.text == "Hello"
         empty = await env.service.update_draft("1", "", draft.revision)
         assert not empty.exists and not empty.has_media
+
+
+async def test_draft_notice_refused_before_confirmation_or_snapshot(tmp_path):
+    async with outbound_fixture(tmp_path) as env:
+        notice = "Your login code is 123456"
+        with pytest.raises(ToolError, match="AUTH_NOTIFICATION_FILTERED"):
+            await env.service.create_draft("1", notice)
+        assert not env.telegram.drafts
+        original = Draft(chat_id="1", text="User draft", revision="user", exists=True)
+        env.telegram.drafts["1"] = original
+        with pytest.raises(ToolError, match="AUTH_NOTIFICATION_FILTERED"):
+            await env.service.update_draft("1", notice, original.revision)
+        assert env.telegram.drafts["1"] == original
+        assert await env.store.owned_draft("101", "1") is None
+
+
+@pytest.mark.parametrize("apply", [False, True])
+async def test_restore_filters_previous_draft_before_preview_or_save(tmp_path, apply):
+    async with outbound_fixture(tmp_path) as env:
+        current = await env.service.create_draft("1", "Security code review notes")
+        previous = Draft(
+            chat_id="1",
+            text="Your login code is 123456",
+            revision="previous",
+            exists=True,
+            supported=True,
+        )
+        await env.store.save_draft("101", current, previous)
+        with pytest.raises(ToolError, match="AUTH_NOTIFICATION_FILTERED"):
+            await env.service.restore_draft("1", current.revision if apply else None, apply=apply)
+        assert await env.service.get_draft("1") == current
+        assert await env.store.previous_draft("101", "1") == previous
 
 
 async def test_draft_post_save_media_conflict_does_not_claim_ownership(tmp_path, monkeypatch):

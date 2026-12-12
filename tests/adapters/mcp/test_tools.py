@@ -232,9 +232,11 @@ async def test_mcp_exposes_expected_retrieval_errors_and_redacts_unexpected_fail
 
 @pytest.mark.parametrize("mode", ["auto", "legacy"])
 async def test_stdio_process_starts_without_credentials(tmp_path: Path, mode: str) -> None:
+    config = tmp_path / "empty.toml"
+    config.touch()
     parameters = StdioServerParameters(
         command=sys.executable,
-        args=["-m", "telegram_mcp.cli", "--config", str(tmp_path / "missing.toml"), "serve"],
+        args=["-m", "telegram_mcp.cli", "--config", str(config), "serve"],
         env={"TELEGRAM_API_ID": "", "TELEGRAM_API_HASH": "", "PYTHONDONTWRITEBYTECODE": "1"},
     )
     async with Client(parameters, mode=mode, read_timeout_seconds=10) as client:

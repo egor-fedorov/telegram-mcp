@@ -3,7 +3,7 @@
 import re
 from datetime import timedelta
 from typing import Any
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs
 
 from telethon import functions, types
 
@@ -37,8 +37,9 @@ from telegram_mcp.domain.models import Message, MessageRef, ToolError
 from telegram_mcp.domain.policy import SERVICE_NOTIFICATIONS_ID
 from telegram_mcp.domain.references import (
     MAX_CHANNEL_ID,
-    MAX_MESSAGE_ID,
+    is_canonical_chat_id,
     is_canonical_positive_int,
+    telegram_url,
 )
 
 
@@ -67,20 +68,10 @@ class MessageGateway:
         if isinstance(ref, MessageRef):
             return ref
         if match := re.fullmatch(r"(-?[1-9][0-9]*):([1-9][0-9]*)", ref):
-            mid = int(match[2])
-            if mid > MAX_MESSAGE_ID:
-                raise ToolError("INVALID_REFERENCE", "Message IDs must fit within 32 bits.")
-            return MessageRef(chat_id=match[1], message_id=mid)
-        url = urlparse(ref)
-        if (
-            url.scheme not in ("https", "http")
-            or url.hostname not in ("t.me", "telegram.me", "www.t.me")
-            or url.username
-        ):
-            raise ToolError(
-                "INVALID_REFERENCE",
-                "Expected a t.me message link, chat_id:message_id, or MessageRef.",
-            )
+            if not is_canonical_chat_id(match[1]) or not is_canonical_positive_int(match[2]):
+                raise ToolError("INVALID_REFERENCE", "Invalid chat or message ID.")
+            return MessageRef(chat_id=match[1], message_id=int(match[2]))
+        url = telegram_url(ref)
         comment_id = self._parse_comment_id(url.query)
         cid, mid = await self._resolve_url_parts(url.path.strip("/").split("/"))
         if comment_id is not None:
@@ -110,7 +101,7 @@ class MessageGateway:
 
     @staticmethod
     def _parse_comment_id(query: str) -> int | None:
-        params = parse_qs(query)
+        params = parse_qs(query, keep_blank_values=True)
         if "comment" not in params:
             return None
         values = params["comment"]

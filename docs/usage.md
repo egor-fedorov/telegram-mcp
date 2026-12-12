@@ -595,12 +595,14 @@ switching to the new source.
 `get_messages`, `get_album`, `get_context`, and `get_thread` accept a Telegram link, a
 `chat_id:message_id` string, or an object such as `{"chat_id": "…", "message_id": 123}`.
 Public/private links, links to messages in topics, and `?comment=…` are supported.
-Numeric chat_id values use Telethon marked peer IDs; message_id is the Telegram
-message identifier, not an internal TDLib ID.
+Use a Telethon marked peer ID as a string of ASCII digits with an optional leading
+minus sign for `chat_id`. Use a Telegram message ID from 1 to 2147483647 as an integer
+for `message_id`. Boolean values and numeric strings in that field are invalid.
 
 `get_messages` fetches messages in batches grouped by chat, preserving input order
 and duplicates. Issues include `input_index`, the zero-based index of the original item,
-and, once the reference has been resolved, `message_ref`. `MESSAGE_UNAVAILABLE` means
+and, once the reference has been resolved, `message_ref`. A malformed link or invalid
+ID yields `INVALID_REFERENCE` for that item. `MESSAGE_UNAVAILABLE` means
 the message is unavailable; it does not confirm deletion. A failure in one chat does
 not discard results from other chats.
 

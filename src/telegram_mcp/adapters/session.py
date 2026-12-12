@@ -1,6 +1,7 @@
 """Portable exclusive ownership of a Telegram session shared by login and reads."""
 
 import os
+import stat
 from contextlib import suppress
 from pathlib import Path
 from typing import BinaryIO
@@ -50,6 +51,9 @@ class SessionLease:
         stream = os.fdopen(fd, "r+b")
         locked = False
         try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink > 1 or info.st_size:
+                raise OSError("Expected a dedicated empty lock file")
             portalocker.lock(stream, portalocker.LOCK_EX | portalocker.LOCK_NB)
             locked = True
             protect_private_path(lock_file)

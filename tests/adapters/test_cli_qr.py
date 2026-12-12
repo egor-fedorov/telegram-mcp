@@ -106,10 +106,11 @@ def test_cli_dispatches_login_with_qr(tmp_path, monkeypatch):
     terminal(monkeypatch)
     authenticate = AsyncMock()
     dependencies = cli.CliDependencies(Mock(), Mock(), authenticate, Mock(), AsyncMock())
-    settings = Settings(api_id=123, api_hash=SecretStr("synthetic"))
-    monkeypatch.setattr(cli, "load_settings", lambda _: settings)
+    monkeypatch.setenv("TELEGRAM_API_ID", "123")
+    monkeypatch.setenv("TELEGRAM_API_HASH", "synthetic")
     monkeypatch.setattr(
         sys, "argv", ["telegram-mcp", "--config", str(tmp_path / "config.toml"), "login", "--qr"]
     )
     cli.main(dependencies)
     assert authenticate.call_args.kwargs["show_qr"] is qr_code.show_qr
+    assert (tmp_path / "config.toml").is_file()

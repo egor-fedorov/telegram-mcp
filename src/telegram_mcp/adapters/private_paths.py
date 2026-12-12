@@ -1,6 +1,7 @@
 """Restrict local files and directories before writing private content."""
 
 import os
+import stat
 import sys
 from pathlib import Path
 
@@ -29,24 +30,31 @@ def create_private_parents(path: Path) -> None:
             break
         current = current.parent
     for candidate in reversed(missing):
-        candidate.mkdir(mode=0o700, exist_ok=True)
-        protect_private_path(candidate, directory=True)
+        try:
+            candidate.mkdir(mode=0o700)
+        except FileExistsError:
+            if candidate.is_symlink() or candidate.is_junction() or not candidate.is_dir():
+                raise
+        else:
+            protect_private_path(candidate, directory=True)
 
 
 def prepare_private_directory(path: Path) -> None:
-    """Create private parents without following redirected storage paths."""
+    """Protect directories we create, but never rewrite an existing directory's ACL."""
     for candidate in (path, *path.parents):
         if candidate.is_symlink() or candidate.is_junction():
             raise OSError("Private storage cannot use redirected paths")
-    missing = []
-    parent = path
-    while not parent.exists():
-        missing.append(parent)
-        parent = parent.parent
-    for candidate in reversed(missing):
-        candidate.mkdir(mode=0o700, exist_ok=True)
-        protect_private_path(candidate, directory=True)
-    protect_private_path(path, directory=True)
+    create_private_parents(path)
+    info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or path.is_junction():
+        raise OSError("Private storage requires a directory")
+    if sys.platform == "win32":
+        try:
+            _check_windows_directory(path)
+        except Exception:
+            raise OSError("Use a dedicated directory without shared write access") from None
+    elif info.st_uid != os.geteuid() or info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+        raise PermissionError("Use an owner-controlled directory without shared write access")
 
 
 def protect_private_path(path: Path, *, directory: bool = False) -> None:
@@ -61,9 +69,8 @@ def protect_private_path(path: Path, *, directory: bool = False) -> None:
         path.chmod(0o700 if directory else 0o600)
 
 
-def protect_windows_path(path: Path, *, directory: bool = False) -> None:
+def _windows_user_sid():
     if sys.platform == "win32":
-        import ntsecuritycon
         import win32api
         import win32con
         import win32security
@@ -72,9 +79,55 @@ def protect_windows_path(path: Path, *, directory: bool = False) -> None:
             win32api.GetCurrentProcess(), win32con.TOKEN_QUERY
         )
         try:
-            sid = win32security.GetTokenInformation(process_token, win32security.TokenUser)[0]
+            return win32security.GetTokenInformation(process_token, win32security.TokenUser)[0]
         finally:
             process_token.Close()
+
+
+def _check_windows_directory(path: Path) -> None:
+    if sys.platform == "win32":
+        import ntsecuritycon as rights
+        import win32security as security
+
+        flags = security.DACL_SECURITY_INFORMATION | security.OWNER_SECURITY_INFORMATION
+        descriptor = security.GetFileSecurity(str(path), flags)
+        acl = descriptor.GetSecurityDescriptorDacl()
+        if acl is None:
+            raise PermissionError("Unrestricted directory")
+        trusted = {
+            security.ConvertSidToStringSid(_windows_user_sid()),
+            "S-1-5-18",  # Local System
+            "S-1-5-32-544",  # Built-in administrators
+        }
+        owner = descriptor.GetSecurityDescriptorOwner()
+        if owner is None or security.ConvertSidToStringSid(owner) not in trusted:
+            raise PermissionError("Untrusted directory owner")
+        # Python's mkdir(mode=0o700) grants OWNER RIGHTS to this verified owner.
+        trusted.add("S-1-3-4")
+        write_access = (
+            rights.FILE_WRITE_DATA
+            | rights.FILE_APPEND_DATA
+            | rights.FILE_DELETE_CHILD
+            | rights.WRITE_DAC
+            | rights.WRITE_OWNER
+            | rights.DELETE
+            | rights.GENERIC_ALL
+            | rights.GENERIC_WRITE
+        )
+        for index in range(acl.GetAceCount()):
+            (kind, flags), mask, *_, sid = acl.GetAce(index)
+            if flags & security.INHERIT_ONLY_ACE or kind == security.ACCESS_DENIED_ACE_TYPE:
+                continue
+            if mask & write_access and security.ConvertSidToStringSid(sid) not in trusted:
+                raise PermissionError("Shared write access")
+
+
+def protect_windows_path(path: Path, *, directory: bool = False) -> None:
+    if sys.platform == "win32":
+        import ntsecuritycon
+        import win32security
+
+        sid = _windows_user_sid()
         dacl = win32security.ACL()
         if directory:
             # Preserve current-user access for existing and future children when

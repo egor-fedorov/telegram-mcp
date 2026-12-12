@@ -69,6 +69,8 @@ class OperationJournal:
         return tuple(self._active)
 
     async def _save(self, operation: OutboundOperation) -> None:
+        if operation.receipt.status in ("sent", "completed", "failed"):
+            operation.payload = {}
         operation.updated_at = self.context.clock.utc_now()
         await self.context.store.save_operation(operation)
 
@@ -327,8 +329,6 @@ class OperationJournal:
             )
             await asyncio.shield(self._save(operation))
             raise
-        if operation.receipt.status in ("sent", "completed", "failed"):
-            operation.payload = {}
         await self._save(operation)
         return operation.receipt
 

@@ -246,10 +246,12 @@ def main() -> None:
     )
     assert registry_version == version
     assert all(argument["type"] == "positional" for argument in package["packageArguments"])
+    registry_config = Path.cwd() / "registry.toml"
+    registry_config.touch()
     asyncio.run(
         probe_stdio(
             registry_executable,
-            Path.cwd() / "registry.toml",
+            registry_config,
             args.version,
             contract,
             "compact",
@@ -258,9 +260,9 @@ def main() -> None:
     )
     for schema_mode in ("compact", "full"):
         config = Path.cwd() / f"{schema_mode}.toml"
-        if schema_mode == "full":
-            config.write_text('mcp_schema_mode = "full"\n', encoding="utf-8")
-        # A missing configuration exercises the compact default.
+        config.write_text(
+            'mcp_schema_mode = "full"\n' if schema_mode == "full" else "", encoding="utf-8"
+        )
         asyncio.run(probe_stdio(executable, config, args.version, contract, schema_mode))
         probe_shared_server(executable, args.version, contract, schema_mode)
     # Discover every optional tool from the installed wheel/sdist without credentials

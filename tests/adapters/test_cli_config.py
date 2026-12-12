@@ -74,7 +74,7 @@ def test_invalid_utf8_has_its_own_diagnostic(tmp_path: Path) -> None:
 
 def test_missing_config_remains_valid_for_first_login(tmp_path: Path) -> None:
     path = tmp_path / "not-created.toml"
-    assert load_settings(path).api_id is None
+    assert load_settings(path, allow_missing=True).api_id is None
     assert not path.exists()
 
 
@@ -230,6 +230,7 @@ def test_connect_dispatch_never_constructs_backend(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     dependencies_ = dependencies()
+    (tmp_path / "config.toml").touch()
     monkeypatch.setattr(
         "sys.argv", ["telegram-mcp", "--config", str(tmp_path / "config.toml"), "connect"]
     )
@@ -242,6 +243,7 @@ def test_connect_dispatch_never_constructs_backend(
 
 def test_http_dispatch_uses_shared_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     dependencies_ = dependencies()
+    (tmp_path / "config.toml").touch()
     monkeypatch.setattr(
         "sys.argv",
         ["telegram-mcp", "--config", str(tmp_path / "config.toml"), "serve", "--transport", "http"],
@@ -382,7 +384,7 @@ async def test_login_with_env_credentials_does_not_write_them_to_config(
     path = tmp_path / "config.toml"
     monkeypatch.setenv("TELEGRAM_API_ID", "12345")
     monkeypatch.setenv("TELEGRAM_API_HASH", "env-login-secret")
-    settings = load_settings(path)
+    settings = load_settings(path, allow_missing=True)
     authenticate = AsyncMock()
     monkeypatch.setattr("telegram_mcp.adapters.cli.sys.stdin.isatty", lambda: True)
     await login(settings, path, authenticate)
@@ -397,7 +399,7 @@ async def test_login_with_interactive_credentials_saves_them_to_config(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = tmp_path / "config.toml"
-    settings = load_settings(path)
+    settings = load_settings(path, allow_missing=True)
     authenticate = AsyncMock()
     monkeypatch.setattr("telegram_mcp.adapters.cli.sys.stdin.isatty", lambda: True)
     monkeypatch.setattr("builtins.input", lambda _: "54321")

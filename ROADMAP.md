@@ -10,6 +10,10 @@ are preserved in [docs/specs](docs/specs/README.md); current behavior is describ
 [usage](docs/usage.md) and [configuration](docs/configuration.md). Future milestones
 need a concrete contract before implementation; no delivery dates are assigned.
 
+### Maintenance after 0.10.0
+
+Implemented stricter profile selection, exact CLI options, safer local storage and token rotation, and immediate POSIX HTTP restarts. Added regression tests for draft filtering before writes, cleanup after interrupted confirmations, empty file IDs and per-item message reference errors. See the [unreleased changes](CHANGELOG.md#unreleased) and [profile selection rules](docs/configuration.md#select-a-configuration).
+
 ### 0.10.0 operator tooling
 
 Capability-specific tool registration, local configuration editing, watch maintenance, draft recovery and optional outbound auditing are implemented. CI measures branch coverage, audits the distributed MCPB lock and checks platform-specific startup templates. See [operator commands](docs/configuration.md#local-operator-commands) and [autostart](docs/autostart.md).
@@ -434,7 +438,7 @@ should address demonstrated needs and retain explicit permissions and bounded wo
 
 Start a Conventional Branch from current `main` for one bounded change. Add appropriate
 offline checks and documentation, open one focused PR, wait for the required GitHub
-`checks` job and squash-merge. Record completed work here and public changes in
-[CHANGELOG.md](CHANGELOG.md). Archive detailed completed contracts rather than growing
-this status document. See [CONTRIBUTING.md](CONTRIBUTING.md) and the separate
+`checks` job and follow the [merge policy](CONTRIBUTING.md#merge-policy). Record
+completed work here and public changes in [CHANGELOG.md](CHANGELOG.md). Archive detailed
+completed contracts under [docs/specs](docs/specs/README.md). See the separate
 [release procedure](docs/releasing.md).

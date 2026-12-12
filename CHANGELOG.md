@@ -6,6 +6,13 @@ A version entry describes its target artifact. Verify publication on [PyPI](http
 
 ## [Unreleased]
 
+### Fixes
+
+- Require exact CLI options and an existing explicitly selected profile, except when creating it with `login`. Reject blank storage paths and conflicting token locations.
+- Preserve existing directory permissions, refuse shared writable storage and validate the token before rotation. Shared HTTP servers on POSIX can restart immediately after closing active connections.
+- Reject authentication notices before changing a draft and blank file IDs before starting a send. Clear terminal operation bodies even when confirmation is interrupted.
+- Return indexed errors for malformed message links and invalid message IDs while keeping valid results and duplicates in the same batch.
+
 ## [0.10.0] - 2026-11-29
 
 ### Operator tooling

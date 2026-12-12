@@ -157,6 +157,41 @@ async def test_archive_atomic_write_does_not_overwrite_and_cleans_failure(
     assert (await asyncio.to_thread(Path(first.local_path).read_bytes)) == data
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX directory modes")
+async def test_archive_preserves_preexisting_directory_permissions(tmp_path, archive_store):
+    root = tmp_path / "archive"
+    await asyncio.to_thread(root.mkdir, mode=0o750)
+    await asyncio.to_thread(root.chmod, 0o750)
+    result = await save_file(archive_store, b"private", "file.txt")
+    assert root.stat().st_mode & 0o777 == 0o750
+    assert Path(result.local_path).parent.stat().st_mode & 0o777 == 0o700
+    await asyncio.to_thread(root.chmod, 0o770)
+    with pytest.raises(ToolError, match="ARCHIVE_STORAGE_ERROR"):
+        await save_file(archive_store, b"more private data", "other.txt")
+    assert root.stat().st_mode & 0o777 == 0o770
+    assert list(root.iterdir()) == [Path(result.local_path).parent]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX directory modes")
+async def test_keyed_save_checks_archive_permissions_before_cleanup(tmp_path, archive_store):
+    root = tmp_path / "archive"
+    key = "k" * 43
+    staging = root / f".{key}.part"
+    staging.mkdir(parents=True)
+    root.chmod(0o770)
+    data = b"batch"
+    with pytest.raises(ToolError, match="ARCHIVE_STORAGE_ERROR"):
+        await archive_store.save(
+            data,
+            "jobs.jsonl",
+            hashlib.sha256(data).hexdigest(),
+            mime_type="application/x-ndjson",
+            source=SOURCE,
+            key=key,
+        )
+    assert list(root.iterdir()) == [staging]
+
+
 @pytest.mark.skipif(os.name == "nt", reason="POSIX modes and symlinks")
 async def test_archive_permissions_and_redirected_root(tmp_path, archive_store):
     root = tmp_path / "archive"

@@ -242,7 +242,8 @@ the shared server advertises them.
 retry, mapping and no-extra-RPC behavior. Integration tests exercise real STDIO, HTTP
 and bridge delivery, including full-size resources. See the [test layout](../CONTRIBUTING.md#test-layout).
 
-Run `make check` and require GitHub CI before squash merge. Automated checks are offline;
+Run `make check` and require GitHub CI before merging under the
+[merge policy](../CONTRIBUTING.md#merge-policy). Automated checks are offline;
 [bounded live validation](live-validation.md) uses separately selected sources.
 Add cohesive use cases and adapters where needed; keep distinct pagination algorithms
 explicit rather than building a universal flag-driven query method.

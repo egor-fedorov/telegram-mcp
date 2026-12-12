@@ -17,7 +17,6 @@ from telegram_mcp.adapters import checkpoint_cli, operator_cli, outbound_cli, qr
 from telegram_mcp.adapters.cli_arguments import parse_arguments
 from telegram_mcp.adapters.config import (
     Settings,
-    config_path,
     load_settings,
     save_settings,
     validate_settings,
@@ -149,10 +148,9 @@ def dispatch(
 def main(dependencies: CliDependencies) -> None:
     args = parse_arguments()
     try:
-        path = (args.config or config_path()).expanduser()
-        settings = load_settings(path)
+        settings = load_settings(args.config, allow_missing=args.command == "login")
         configure_logging(settings.log_level, access_log=settings.http_access_log)
-        dispatch(args, path, settings, dependencies)
+        dispatch(args, settings.source_path, settings, dependencies)
     except ToolError as exc:
         print(str(exc), file=sys.stderr)
         if exc.code == "SESSION_IN_USE":

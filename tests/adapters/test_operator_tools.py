@@ -89,6 +89,7 @@ def test_token_rotation_requires_stopped_owner_and_redacts_secrets(tmp_path, cap
     new = load_token(path)
     assert old != new
     output = capsys.readouterr().out
+    assert json.dumps(str(path)) in output
     assert old not in output and new not in output
 
 

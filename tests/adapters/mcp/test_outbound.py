@@ -17,6 +17,18 @@ from telegram_mcp.domain.outbound import CallbackReceipt, OutboundOperation, Sen
 from tests.support.outbound import outbound_fixture
 
 
+async def test_blank_file_id_returns_tool_error_without_creating_an_operation(tmp_path):
+    async with outbound_fixture(tmp_path) as env:
+        async with Client(create_server(env.service, owns_service=False)) as client:
+            result = await client.call_tool(
+                "send_file",
+                {"chat_ref": "1", "file_id": "", "caption": "File", "idempotency_key": "key"},
+            )
+        assert result.is_error and "INVALID_ARGUMENT" in str(result.content)
+        assert await env.store.operation("101", "key") is None
+        assert not env.telegram.send_calls
+
+
 @pytest.mark.parametrize("mode", ["auto", "legacy"])
 @pytest.mark.parametrize("schema_mode", ["compact", "full"])
 async def test_one_off_form_remains_bound_when_username_and_title_change(

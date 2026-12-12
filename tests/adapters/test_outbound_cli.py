@@ -7,7 +7,6 @@ from unittest.mock import Mock
 import pytest
 
 from telegram_mcp.adapters.cli import CliDependencies, main
-from telegram_mcp.adapters.config import Settings
 from telegram_mcp.adapters.outbound_store import OutboundStore
 from telegram_mcp.adapters.session import SessionLease
 from telegram_mcp.domain.outbound import Draft, OutboundOperation, SendReceipt
@@ -15,8 +14,10 @@ from tests.support.fakes import BASE
 
 
 def invoke(monkeypatch, path, args):
-    settings = Settings(session_path=path / "account.session")
-    monkeypatch.setattr("telegram_mcp.adapters.cli.load_settings", lambda _: settings)
+    profile = path / "profile.toml"
+    profile.touch()
+    monkeypatch.setenv("TELEGRAM_MCP_CONFIG", str(profile))
+    monkeypatch.setenv("TELEGRAM_SESSION_PATH", str(path / "account.session"))
     monkeypatch.setattr("sys.argv", ["telegram-mcp", *args])
     unused = Mock(side_effect=AssertionError("Maintenance must not contact Telegram"))
     main(CliDependencies(unused, unused, unused, unused, unused))
