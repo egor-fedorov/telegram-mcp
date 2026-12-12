@@ -174,18 +174,19 @@ class ArchiveStore:
         directory = self.root / (key or secrets.token_urlsafe(32))
         staging = self.root / ("." + directory.name + ".part")
         path = directory / ("file" + suffix)
-        if key is not None:
-            try:
+        try:
+            prepare_private_directory(self.root)
+            if key is not None:
                 if directory.exists() or directory.is_symlink():
                     # A previous attempt published this key before its receipt was recorded.
                     return self._existing(path, sha256, source)
                 if staging.exists() and not staging.is_symlink():
                     # Only this key's interrupted, never-published attempt can own it.
                     shutil.rmtree(staging)
-            except OSError:
-                raise ToolError(
-                    "ARCHIVE_STORAGE_ERROR", "Cannot inspect the permanent copy location."
-                ) from None
+        except OSError:
+            raise ToolError(
+                "ARCHIVE_STORAGE_ERROR", "Cannot prepare the permanent copy location."
+            ) from None
         saved_at = self.clock.utc_now()
         metadata = json.dumps(
             {
@@ -203,7 +204,6 @@ class ArchiveStore:
         ).encode("utf-8")
         created = False
         try:
-            prepare_private_directory(self.root)
             staging.mkdir(mode=0o700)
             created = True
             protect_private_path(staging, directory=True)

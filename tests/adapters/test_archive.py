@@ -172,6 +172,26 @@ async def test_archive_preserves_preexisting_directory_permissions(tmp_path, arc
     assert list(root.iterdir()) == [Path(result.local_path).parent]
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX directory modes")
+async def test_keyed_save_checks_archive_permissions_before_cleanup(tmp_path, archive_store):
+    root = tmp_path / "archive"
+    key = "k" * 43
+    staging = root / f".{key}.part"
+    staging.mkdir(parents=True)
+    root.chmod(0o770)
+    data = b"batch"
+    with pytest.raises(ToolError, match="ARCHIVE_STORAGE_ERROR"):
+        await archive_store.save(
+            data,
+            "jobs.jsonl",
+            hashlib.sha256(data).hexdigest(),
+            mime_type="application/x-ndjson",
+            source=SOURCE,
+            key=key,
+        )
+    assert list(root.iterdir()) == [staging]
+
+
 @pytest.mark.skipif(os.name == "nt", reason="POSIX modes and symlinks")
 async def test_archive_permissions_and_redirected_root(tmp_path, archive_store):
     root = tmp_path / "archive"
