@@ -89,7 +89,8 @@ def _check_windows_directory(path: Path) -> None:
         import ntsecuritycon as rights
         import win32security as security
 
-        descriptor = security.GetFileSecurity(str(path), security.DACL_SECURITY_INFORMATION)
+        flags = security.DACL_SECURITY_INFORMATION | security.OWNER_SECURITY_INFORMATION
+        descriptor = security.GetFileSecurity(str(path), flags)
         acl = descriptor.GetSecurityDescriptorDacl()
         if acl is None:
             raise PermissionError("Unrestricted directory")
@@ -98,6 +99,11 @@ def _check_windows_directory(path: Path) -> None:
             "S-1-5-18",  # Local System
             "S-1-5-32-544",  # Built-in administrators
         }
+        owner = descriptor.GetSecurityDescriptorOwner()
+        if owner is None or security.ConvertSidToStringSid(owner) not in trusted:
+            raise PermissionError("Untrusted directory owner")
+        # Python's mkdir(mode=0o700) grants OWNER RIGHTS to this verified owner.
+        trusted.add("S-1-3-4")
         write_access = (
             rights.FILE_WRITE_DATA
             | rights.FILE_APPEND_DATA

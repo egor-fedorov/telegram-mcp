@@ -269,8 +269,9 @@ new dedicated path and leave the existing file intact.
 The server creates private storage directories when needed. It preserves permissions
 on existing directories. For archives, caches and SQLite state, use a dedicated directory
 you control. On POSIX it must belong to you and have no group or other write bits.
-On Windows avoid granting write access to other users. Each new archive copy gets its
-own private subdirectory.
+On Windows the directory must be owned by your account, Local System or the built-in
+Administrators group. Do not grant write access to other users. Each new archive copy
+gets its own private subdirectory.
 
 The Telegram session contains account access keys. The read-only tools and allowlists
 constrain this application, not the account credentials themselves. Login codes and

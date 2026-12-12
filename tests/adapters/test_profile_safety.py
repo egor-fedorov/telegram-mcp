@@ -218,6 +218,22 @@ def test_existing_directory_keeps_its_mode_and_shared_writes_fail(tmp_path):
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Native ACL check")
+def test_windows_owner_rights_require_a_trusted_owner(tmp_path, monkeypatch):
+    path = tmp_path / "python-private"
+    path.mkdir(mode=0o700)
+    prepare_private_directory(path)
+
+    # Simulate the same directory under a different owner without taking ownership.
+    flags = win32security.DACL_SECURITY_INFORMATION | win32security.OWNER_SECURITY_INFORMATION
+    descriptor = win32security.GetFileSecurity(str(path), flags)
+    other_owner = win32security.ConvertStringSidToSid("S-1-5-21-1-2-3-1001")
+    descriptor.SetSecurityDescriptorOwner(other_owner, 0)
+    monkeypatch.setattr(win32security, "GetFileSecurity", Mock(return_value=descriptor))
+    with pytest.raises(OSError):
+        prepare_private_directory(path)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Native ACL check")
 def test_existing_windows_directory_keeps_its_acl(tmp_path):
     path = tmp_path / "private"
     prepare_private_directory(path)
