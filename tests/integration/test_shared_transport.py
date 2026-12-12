@@ -2,8 +2,11 @@
 
 import asyncio
 import socket
+import subprocess
 import sys
-from contextlib import AsyncExitStack
+import time
+from contextlib import AsyncExitStack, closing
+from http.client import HTTPConnection
 from pathlib import Path
 
 import httpx2
@@ -17,7 +20,8 @@ from starlette.applications import Starlette
 
 from telegram_mcp.adapters.bridge import connect, create_bridge, managed_bridge, shared_client
 from telegram_mcp.adapters.config import Settings, save_settings
-from telegram_mcp.adapters.http_token import load_token
+from telegram_mcp.adapters.http_token import load_token, rotate_token
+from telegram_mcp.adapters.loopback import bind_loopback
 from telegram_mcp.adapters.transport import (
     STATEFUL_CONCURRENCY,
     STATELESS_CONCURRENCY,
@@ -269,13 +273,68 @@ async def test_http_overlapping_tools_do_not_block_tool_discovery(
 
 async def test_occupied_http_port_has_actionable_error(tmp_path: Path) -> None:
     with socket.socket() as occupied:
-        occupied.bind(("127.0.0.1", 0))
+        bind_loopback(occupied, 0)
         occupied.listen()
         settings = Settings(http_port=occupied.getsockname()[1], http_token_path=tmp_path / "token")
         backend = FakeBackend()
         with pytest.raises(ToolError, match="HTTP_BIND_FAILED"):
             await _serve_http(build_service(backend, settings), settings)
+        with pytest.raises(ToolError, match="HTTP_IN_USE"):
+            rotate_token(settings.http_token_path, settings.http_port)
         assert backend.backend_calls == ["close"]
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX SIGTERM and TCP address reuse")
+def test_cli_can_rotate_and_restart_after_shutdown_with_open_keep_alive(
+    tmp_path: Path, unused_tcp_port: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for key in ("TELEGRAM_API_ID", "TELEGRAM_API_HASH", "TELEGRAM_SESSION_PATH"):
+        monkeypatch.delenv(key, raising=False)
+    config = tmp_path / "config.toml"
+    settings = Settings(
+        session_path=tmp_path / "test.session",
+        http_token_path=tmp_path / "test.token",
+        http_port=unused_tcp_port,
+    )
+    save_settings(settings, config)
+    command = [
+        sys.executable,
+        "-m",
+        "telegram_mcp.cli",
+        "--config",
+        str(config),
+        "serve",
+        "--transport",
+        "http",
+    ]
+    for restart in (False, True):
+        if restart:
+            rotate_token(settings.http_token_path, settings.http_port)
+        with subprocess.Popen(command) as server:
+            try:
+                with closing(HTTPConnection("127.0.0.1", unused_tcp_port, timeout=10)) as client:
+                    deadline = time.monotonic() + 30
+                    while server.poll() is None and time.monotonic() < deadline:
+                        try:
+                            client.connect()
+                        except ConnectionRefusedError:
+                            time.sleep(0.05)
+                        else:
+                            break
+                    else:
+                        pytest.fail(f"HTTP server failed to start (exit code {server.returncode})")
+                    client.request("GET", "/mcp")
+                    response = client.getresponse()
+                    response.read()
+                    assert response.status == 401 and not response.will_close
+                    # The server closes first and leaves its connection in TIME_WAIT.
+                    server.terminate()
+                    server.wait(timeout=10)
+            finally:
+                if server.poll() is None:
+                    server.kill()
+    assert not settings.session_path.exists()
 
 
 async def test_token_startup_failure_closes_the_service_once(tmp_path: Path) -> None:
@@ -419,8 +478,6 @@ async def test_managed_bridge_reconnects_after_http_restart_without_replaying(
 async def test_token_lease_precedes_telegram_and_restarted_app_rejects_old_bearer(
     tmp_path, monkeypatch
 ):
-    from telegram_mcp.adapters.http_token import rotate_token
-
     settings = Settings(http_token_path=tmp_path / "mcp.token", allow_outbound_inspection=True)
     with socket.socket() as port:
         port.bind(("127.0.0.1", 0))

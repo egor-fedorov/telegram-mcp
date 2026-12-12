@@ -3,9 +3,11 @@
 import os
 import re
 import secrets
+import stat
 import sys
 from pathlib import Path
 
+from telegram_mcp.adapters.loopback import bind_loopback
 from telegram_mcp.adapters.private_paths import (
     PRIVATE_OPEN_FLAGS,
     create_private_parents,
@@ -44,21 +46,28 @@ def load_token(path: Path, *, create: bool = False) -> str:
             try:
                 fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | PRIVATE_OPEN_FLAGS, 0o600)
             except FileExistsError:
-                protect_token(path)
+                pass  # Validate existing content before changing its permissions.
             else:
                 try:
                     with os.fdopen(fd, "w", encoding="ascii") as stream:
                         protect_token(path)
-                        stream.write(secrets.token_urlsafe(32) + "\n")
+                        value = secrets.token_urlsafe(32)
+                        stream.write(value + "\n")
+                    return value
                 except BaseException:
                     path.unlink(missing_ok=True)
                     raise
-        fd = os.open(path, os.O_RDONLY | PRIVATE_OPEN_FLAGS)
+        fd = os.open(path, os.O_RDONLY | PRIVATE_OPEN_FLAGS | getattr(os, "O_NONBLOCK", 0))
         with os.fdopen(fd, "r", encoding="ascii") as stream:
-            value = stream.read(1024).strip()
-        if re.fullmatch(r"[A-Za-z0-9_-]{43}", value) is None:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink > 1:
+                raise ValueError("Invalid token file")
+            value = stream.read(45)
+        if re.fullmatch(r"[A-Za-z0-9_-]{43}\n?", value) is None:
             raise ValueError("Invalid token format")
-        return value
+        if create:
+            protect_token(path)
+        return value.rstrip("\n")
     except (OSError, ValueError, UnicodeError):
         raise ToolError(
             "HTTP_TOKEN_ERROR",
@@ -81,13 +90,18 @@ def rotate_token(path: Path, port: int) -> None:
         # Also detect a server started by a version that predates the token lease.
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
             try:
-                probe.bind(("127.0.0.1", port))
+                bind_loopback(probe, port)
             except OSError:
                 raise ToolError(
                     "HTTP_IN_USE", "Stop the HTTP listener before token rotation."
                 ) from None
             if path.is_symlink() or path.is_junction():
                 raise ToolError("HTTP_TOKEN_ERROR", "Refusing to replace a redirected token path.")
+            if not path.exists():
+                # Create exclusively. Never replace a file that appeared during rotation.
+                load_token(path, create=True)
+                return
+            previous = load_token(path)
             fd, name = tempfile.mkstemp(dir=path.parent, prefix=".mcp-token-")
             temporary = Path(name)
             try:
@@ -96,6 +110,8 @@ def rotate_token(path: Path, port: int) -> None:
                     stream.write(secrets.token_urlsafe(32) + "\n")
                     stream.flush()
                     os.fsync(stream.fileno())
+                if load_token(path) != previous:
+                    raise ToolError("HTTP_TOKEN_ERROR", "The token changed during rotation.")
                 os.replace(temporary, path)
             finally:
                 temporary.unlink(missing_ok=True)

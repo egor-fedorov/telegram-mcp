@@ -19,6 +19,7 @@ from telegram_mcp.adapters.downloads import DownloadStore
 from telegram_mcp.adapters.exports import ExportStore
 from telegram_mcp.adapters.extraction.store import ExtractionStore
 from telegram_mcp.adapters.http_token import load_token
+from telegram_mcp.adapters.loopback import bind_loopback
 from telegram_mcp.adapters.transport import create_http_app, endpoint
 from telegram_mcp.adapters.watches import WatchStore
 from telegram_mcp.application.outbound_ports import OutboundPort
@@ -54,9 +55,7 @@ async def running_server(
 ) -> AsyncGenerator[tuple[Settings, FakeBackend]]:
     backend = backend if backend is not None else FakeBackend([msg("1", 1), msg("1", 2)])
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
-        if sys.platform != "win32":
-            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        listener.bind(("127.0.0.1", port))
+        bind_loopback(listener, port)
         settings = Settings(
             allowed_chat_ids=[chat.id for chat in backend.chats],
             session_path=tmp_path / "account.session",
@@ -121,7 +120,7 @@ async def running_resource_server(
 ) -> AsyncGenerator[tuple[Settings, ResourceService]]:
     service = ResourceService(directory, size)
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
-        listener.bind(("127.0.0.1", 0))
+        bind_loopback(listener, 0)
         settings = Settings(
             http_port=listener.getsockname()[1], http_token_path=directory / "resource.token"
         )

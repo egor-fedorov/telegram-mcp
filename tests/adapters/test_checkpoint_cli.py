@@ -4,13 +4,14 @@ from unittest.mock import Mock
 import pytest
 
 from telegram_mcp.adapters.cli import CliDependencies, main
-from telegram_mcp.adapters.config import Settings
 from telegram_mcp.adapters.session import SessionLease
 
 
 def invoke(monkeypatch, tmp_path, args):
-    settings = Settings(session_path=tmp_path / "account.session")
-    monkeypatch.setattr("telegram_mcp.adapters.cli.load_settings", lambda _: settings)
+    profile = tmp_path / "profile.toml"
+    profile.touch()
+    monkeypatch.setenv("TELEGRAM_MCP_CONFIG", str(profile))
+    monkeypatch.setenv("TELEGRAM_SESSION_PATH", str(tmp_path / "account.session"))
     monkeypatch.setattr("telegram_mcp.adapters.checkpoints.user_data_path", lambda _: tmp_path)
     monkeypatch.setattr("sys.argv", ["telegram-mcp", *args])
     unused = Mock(side_effect=AssertionError("Local maintenance must not create a Telegram client"))

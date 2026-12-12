@@ -24,7 +24,12 @@ telegram-mcp --config /absolute/private/config.toml connect
 ```
 
 The path selection order is `--config`, then `TELEGRAM_MCP_CONFIG`, then the default
-user configuration path. These environment variables override their TOML fields:
+user configuration path. Use the complete option name once. If you select a file
+explicitly, it must exist unless you are creating it with `login`. A missing default
+profile still permits first-time setup. An empty TOML file uses the default settings.
+For independent profiles, set distinct session paths, HTTP tokens and ports.
+
+These environment variables override their TOML fields.
 
 | Environment variable | TOML field |
 | --- | --- |
@@ -32,7 +37,10 @@ user configuration path. These environment variables override their TOML fields:
 | `TELEGRAM_API_HASH` | `api_hash` |
 | `TELEGRAM_SESSION_PATH` | `session_path` |
 
-`session_path`, `http_token_path` and `archive_directory` expand `~` and become absolute paths. A session
+`session_path`, `http_token_path`, `archive_directory` and entries in
+`allowed_upload_directories` must be nonempty. Omit `archive_directory` to disable the
+archive and use `allowed_upload_directories = []` to clear upload access. Paths expand
+`~` and resolve relative to the process working directory. A session
 path without the `.session` suffix receives it automatically. Use absolute paths
 when clients may start in different working directories. In TOML, Windows paths can
 use literal strings, for example `session_path = 'C:\Users\you\private\account.session'`.
@@ -251,9 +259,18 @@ also need a private user directory: their Windows access depends on profile or c
 directory ACLs. Unix permission bits do not replace Windows ACLs. Do not put these
 files in shared folders, source control, or client JSON.
 
-To rotate the HTTP token, stop the server and its proxies, remove the configured token
-file, then start the server and reconnect clients. A new token will be generated.
-This rotates local MCP access only; it does not revoke the Telegram account session.
+Use a dedicated token file separate from the configuration, session, databases, audit
+log and their lock files. Preview the target with `telegram-mcp token rotate`. Stop
+the server and proxies, then run `telegram-mcp token rotate --apply` with the same
+profile. Restart the server and reconnect clients. This rotates local MCP access only.
+Your Telegram account stays signed in. If the file contains unrelated data, select a
+new dedicated path and leave the existing file intact.
+
+The server creates private storage directories when needed. It preserves permissions
+on existing directories. For archives, caches and SQLite state, use a dedicated directory
+you control. On POSIX it must belong to you and have no group or other write bits.
+On Windows avoid granting write access to other users. Each new archive copy gets its
+own private subdirectory.
 
 The Telegram session contains account access keys. The read-only tools and allowlists
 constrain this application, not the account credentials themselves. Login codes and
@@ -332,4 +349,6 @@ telegram-mcp token rotate --apply
 
 `config check` validates local TOML and effective environment overrides. An explicitly selected missing file returns an error. `doctor` reports credential presence, session and HTTP lock state, and token readiness offline. Watch maintenance requires the session owner to be stopped and uses only watches bound to the current local Telegram authorization. Inspection shows subscription metadata. Deletion with `--apply` discards that watch and its pending batch.
 
-Stop the HTTP owner before applying token rotation, then restart it and reconnect clients. Rotation atomically replaces the private token and prints only the result. Set `log_level` to `DEBUG`, `INFO`, `WARNING` (default) or `ERROR`. Enable `http_access_log` to write method, route and response status to stderr. Enable `outbound_audit` to retain UTC timestamps, action, outcome, known chat/operation IDs and issue codes in a private `*.outbound-audit.jsonl` beside the session. The log rotates at 5 MiB with three backups. Message bodies, file names, raw references, bearer tokens, idempotency keys and confirmation forms are excluded.
+Use the full `--apply` flag. The CLI rejects abbreviated options. [Token rotation](#files-and-credentials) reports the target path, port and result without printing the secret.
+
+Set `log_level` to `DEBUG`, `INFO`, `WARNING` (default) or `ERROR`. Enable `http_access_log` to write method, route and response status to stderr. Enable `outbound_audit` to retain UTC timestamps, action, outcome, known chat/operation IDs and issue codes in a private `*.outbound-audit.jsonl` beside the session. The log rotates at 5 MiB with three backups. Message bodies, file names, raw references, bearer tokens, idempotency keys and confirmation forms are excluded.

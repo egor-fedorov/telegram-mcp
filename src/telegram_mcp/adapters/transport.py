@@ -13,6 +13,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from telegram_mcp.adapters.config import Settings
 from telegram_mcp.adapters.http_token import load_token
+from telegram_mcp.adapters.loopback import HOST, bind_loopback
 from telegram_mcp.adapters.mcp import create_server
 from telegram_mcp.adapters.observability import AccessLog
 from telegram_mcp.adapters.private_paths import create_private_parents
@@ -20,7 +21,6 @@ from telegram_mcp.adapters.session import SessionLease
 from telegram_mcp.application.service import Service
 from telegram_mcp.domain.models import ToolError
 
-HOST = "127.0.0.1"
 STATELESS_CONCURRENCY = 32
 STATEFUL_CONCURRENCY = 64
 
@@ -112,10 +112,8 @@ async def _run_http(service: Service, settings: Settings) -> None:
     if settings.http_access_log:
         app.add_middleware(AccessLog)
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
-        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
-            listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         try:
-            listener.bind((HOST, settings.http_port))
+            bind_loopback(listener, settings.http_port)
         except OSError:
             raise ToolError(
                 "HTTP_BIND_FAILED",

@@ -3,7 +3,6 @@
 import argparse
 import hashlib
 import json
-import os
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -79,15 +78,17 @@ def doctor(settings: Settings, path: Path) -> dict:
 
 def run(settings: Settings, path: Path, args: argparse.Namespace) -> None:
     if args.command == "config":
-        if (args.config or os.environ.get("TELEGRAM_MCP_CONFIG")) and not path.is_file():
-            raise ToolError("INVALID_CONFIGURATION", f"{path}: configuration file does not exist.")
         result = {"valid": True, "configuration": "file" if path.is_file() else "defaults"}
     elif args.command == "doctor":
         result = doctor(settings, path)
     elif args.command == "token":
         if args.apply:
             rotate_token(settings.http_token_path, settings.http_port)
-        result = {"rotated": args.apply, "http_port": settings.http_port}
+        result = {
+            "rotated": args.apply,
+            "http_port": settings.http_port,
+            "http_token_path": str(settings.http_token_path),
+        }
     else:
         result = _watches(settings, args)
     print(json.dumps(result, ensure_ascii=False, indent=2))

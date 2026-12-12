@@ -6,10 +6,17 @@ import tempfile
 import tomllib
 from contextlib import suppress
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from platformdirs import user_cache_path, user_config_path, user_data_path
-from pydantic import Field, PrivateAttr, SecretStr, ValidationError, field_validator
+from pydantic import (
+    BeforeValidator,
+    Field,
+    PrivateAttr,
+    SecretStr,
+    ValidationError,
+    field_validator,
+)
 
 from telegram_mcp.adapters.private_paths import create_private_parents, protect_private_path
 from telegram_mcp.domain.message_actions import ActionPolicy
@@ -20,6 +27,16 @@ from telegram_mcp.domain.policy import SERVICE_NOTIFICATIONS_ID, ReadPolicy
 from telegram_mcp.domain.references import is_canonical_chat_id
 
 
+def _nonempty_path(value: object) -> object:
+    # Path("") becomes the working directory and loses the original input.
+    if isinstance(value, str) and (not value.strip() or "\0" in value):
+        raise ValueError("use a nonempty path without null characters")
+    return value
+
+
+LocalPath = Annotated[Path, BeforeValidator(_nonempty_path)]
+
+
 class Settings(Model):
     _source_text: str | None = PrivateAttr(default=None)
     _baseline: dict = PrivateAttr(default_factory=dict)
@@ -28,7 +45,7 @@ class Settings(Model):
     _file_values: dict[str, int | str] = PrivateAttr(default_factory=dict)
     api_id: int | None = Field(default=None, gt=0)
     api_hash: SecretStr | None = Field(default=None, min_length=1)
-    session_path: Path = Field(
+    session_path: LocalPath = Field(
         default_factory=lambda: user_data_path("telegram-mcp") / "account.session"
     )
     allowed_chat_ids: list[str] = Field(default_factory=list)
@@ -53,8 +70,8 @@ class Settings(Model):
     require_bot_callback_confirmation: bool = Field(default=True, strict=True)
     require_draft_overwrite_confirmation: bool = Field(default=True, strict=True)
     message_actions: ActionPolicy = Field(default_factory=ActionPolicy)
-    allowed_upload_directories: list[Path] = Field(default_factory=list)
-    archive_directory: Path | None = None
+    allowed_upload_directories: list[LocalPath] = Field(default_factory=list)
+    archive_directory: LocalPath | None = None
     mcp_schema_mode: Literal["compact", "full"] = "compact"
     timezone: str = "UTC"
     rpc_timeout_seconds: float = Field(default=20, gt=0, le=60)
@@ -65,36 +82,46 @@ class Settings(Model):
     cursor_ttl_seconds: int = Field(default=900, ge=1)
     max_cursors: int = Field(default=128, ge=1)
     http_port: int = Field(default=8765, ge=1, le=65535, strict=True)
-    http_token_path: Path = Field(
+    http_token_path: LocalPath = Field(
         default_factory=lambda: user_data_path("telegram-mcp") / "mcp.token"
     )
+
+    @property
+    def source_path(self) -> Path:
+        return self._source_path or config_path()
 
     @property
     def audit_path(self) -> Path:
         return self.session_path.with_suffix(".outbound-audit.jsonl")
 
-    def private_upload_paths(self) -> tuple[Path, ...]:
+    def session_files(self) -> tuple[Path, ...]:
         from telegram_mcp.adapters.observability import AuditLog
 
+        return (
+            *AuditLog(self.audit_path).paths(),
+            Path(str(self.session_path) + ".lock"),
+            *(
+                Path(str(db) + suffix)
+                for db in (self.session_path, self.session_path.with_suffix(".outbound.sqlite3"))
+                for suffix in ("", "-journal", "-wal", "-shm")
+            ),
+        )
+
+    def private_upload_paths(self) -> tuple[Path, ...]:
         data = user_data_path("telegram-mcp")
-        outbound = self.session_path.with_suffix(".outbound.sqlite3")
         paths: list[Path] = [
             self.http_token_path,
             Path(str(self.http_token_path) + ".lock"),
-            *AuditLog(self.audit_path).paths(),
-            config_path(),
+            *self.session_files(),
             user_config_path("telegram-mcp"),
             user_cache_path("telegram-mcp"),
             data,
             data / "watches",
             data / "checkpoints",
-            Path(str(self.session_path) + ".lock"),
-            *(
-                Path(str(db) + suffix)
-                for db in (self.session_path, outbound)
-                for suffix in ("", "-journal", "-wal", "-shm")
-            ),
         ]
+        # An explicit --config takes precedence even if the secondary selector is invalid.
+        with suppress(ToolError):
+            paths.append(config_path())
         if self._source_path is not None:
             paths.append(self._source_path)
         if self.archive_directory is not None:
@@ -148,10 +175,20 @@ class Settings(Model):
         return self.api_id, self.api_hash.get_secret_value()
 
 
+def _absolute_path(path: Path, source: str) -> Path:
+    try:
+        return path.expanduser().absolute()
+    except (OSError, RuntimeError, ValueError):
+        raise ToolError("INVALID_CONFIGURATION", f"{source}: invalid path.") from None
+
+
 def config_path() -> Path:
-    return Path(
-        os.environ.get("TELEGRAM_MCP_CONFIG", user_config_path("telegram-mcp") / "config.toml")
-    ).expanduser()
+    selected = os.environ.get("TELEGRAM_MCP_CONFIG")
+    if selected is None:
+        return user_config_path("telegram-mcp") / "config.toml"
+    if not selected.strip():
+        raise ToolError("INVALID_CONFIGURATION", "TELEGRAM_MCP_CONFIG: use a nonempty path.")
+    return _absolute_path(Path(selected), "TELEGRAM_MCP_CONFIG")
 
 
 def validation_error(
@@ -193,11 +230,50 @@ def local_io_error(action: str, path: Path, error: OSError) -> ToolError:
     return ToolError("LOCAL_IO_ERROR", f"Cannot {action} {path}: {reason}.")
 
 
-def load_settings(path: Path | None = None) -> Settings:
-    path = path or config_path()
+def _check_token_location(settings: Settings, config: Path) -> None:
+    """Keep both files used by the HTTP owner separate from application state."""
+    data = user_data_path("telegram-mcp")
+    protected = (
+        config,
+        Path(str(config) + ".lock"),
+        user_config_path("telegram-mcp") / "config.toml",
+        *settings.session_files(),
+    )
+    token = settings.http_token_path
+    try:
+        reserved = {path.resolve() for path in protected}
+        roots = [(data / name).resolve() for name in ("watches", "checkpoints")]
+        for path in (token, Path(str(token) + ".lock")):
+            target = path.resolve()
+            if target in reserved or any(target.is_relative_to(root) for root in roots):
+                raise ToolError(
+                    "INVALID_CONFIGURATION",
+                    f"{config}: http_token_path: choose a separate file outside profile state.",
+                )
+            try:
+                info = path.lstat()
+            except FileNotFoundError:
+                continue
+            if info.st_nlink > 1:
+                raise ToolError(
+                    "INVALID_CONFIGURATION", f"{config}: http_token_path: avoid hard links."
+                )
+    except (OSError, RuntimeError, ValueError):
+        raise ToolError(
+            "INVALID_CONFIGURATION", f"{config}: http_token_path: cannot verify profile paths."
+        ) from None
+
+
+def load_settings(path: Path | None = None, *, allow_missing: bool = False) -> Settings:
+    explicit = path is not None or "TELEGRAM_MCP_CONFIG" in os.environ
+    path = config_path() if path is None else _absolute_path(path, "--config")
     try:
         content = path.read_bytes().decode("utf-8")
     except FileNotFoundError:
+        if explicit and not allow_missing:
+            raise ToolError(
+                "INVALID_CONFIGURATION", f"{path}: configuration file does not exist."
+            ) from None
         content = ""
     except UnicodeError:
         raise ToolError("INVALID_CONFIGURATION", f"{path}: configuration must use UTF-8.") from None
@@ -224,7 +300,8 @@ def load_settings(path: Path | None = None) -> Settings:
         ("api_hash", "TELEGRAM_API_HASH"),
         ("session_path", "TELEGRAM_SESSION_PATH"),
     ):
-        if value := os.environ.get(environment):
+        value = os.environ.get(environment)
+        if value or (key == "session_path" and value is not None):
             data[key] = value
             overrides[key] = environment
     try:
@@ -234,17 +311,15 @@ def load_settings(path: Path | None = None) -> Settings:
     for key in ("session_path", "http_token_path", "archive_directory"):
         if getattr(settings, key) is None:
             continue
-        try:
-            setattr(settings, key, getattr(settings, key).expanduser().absolute())
-        except (OSError, RuntimeError, ValueError):
-            raise ToolError(
-                "INVALID_CONFIGURATION", f"{overrides.get(key, str(path))}: {key}: invalid path."
-            ) from None
+        location = f"{overrides.get(key, str(path))}: {key}"
+        setattr(settings, key, _absolute_path(getattr(settings, key), location))
     if not str(settings.session_path).endswith(".session"):
         settings.session_path = Path(str(settings.session_path) + ".session")
     settings.allowed_upload_directories = [
-        path.expanduser().absolute() for path in settings.allowed_upload_directories
+        _absolute_path(directory, f"{path}: allowed_upload_directories.{index}")
+        for index, directory in enumerate(settings.allowed_upload_directories)
     ]
+    _check_token_location(settings, path)
     settings._source_text = content
     settings._source_path = path.absolute()
     settings._env_overrides = frozenset(overrides)

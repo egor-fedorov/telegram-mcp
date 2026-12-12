@@ -7,6 +7,13 @@ from telegram_mcp.adapters.configure import SECTIONS
 from telegram_mcp.adapters.version import get_version
 
 
+class _Parser(argparse.ArgumentParser):
+    """Require whole option names, including on every nested subparser."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, allow_abbrev=False, **kwargs)
+
+
 def _legacy_order(arguments: list[str]) -> list[str]:
     # The original flat parser also accepted options before a command or its verb.
     # Let the selected subparser validate their types and reject unrelated options.
@@ -18,9 +25,7 @@ def _legacy_order(arguments: list[str]) -> list[str]:
     )
     if not needs_reorder:
         return arguments
-    options = argparse.ArgumentParser(
-        add_help=False, allow_abbrev=False, argument_default=argparse.SUPPRESS
-    )
+    options = _Parser(add_help=False, argument_default=argparse.SUPPRESS)
     for flag in ("--apply", "--all", "--include-protected", "--qr"):
         options.add_argument(flag, action="store_true")
     for option in ("--transport", "--chat-id", "--limit", "--file-id", "--status", "--kind"):
@@ -34,10 +39,10 @@ def _legacy_order(arguments: list[str]) -> list[str]:
 
 def parse_arguments() -> argparse.Namespace:
     # Accept --config before or after any subcommand as in the original CLI.
-    global_options = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
-    global_options.add_argument("--config", type=Path, help="Configuration TOML path")
+    global_options = _Parser(add_help=False)
+    global_options.add_argument("--config", action="append", help="Configuration TOML path")
     common, remaining = global_options.parse_known_args()
-    parser = argparse.ArgumentParser(
+    parser = _Parser(
         prog="telegram-mcp",
         parents=[global_options],
         description="Local Telegram MCP server (read-only by default)",
@@ -103,7 +108,9 @@ def parse_arguments() -> argparse.Namespace:
     apply_flag(delete)
     apply_flag(verbs("token").add_parser("rotate"))
     args = parser.parse_args(_legacy_order(remaining))
-    args.config = common.config
+    if common.config and (len(common.config) != 1 or not common.config[0].strip()):
+        parser.error("specify --config once with a nonempty path")
+    args.config = Path(common.config[0]) if common.config else None
     if args.include_protected and not (args.chat_id or args.all):
         parser.error("--include-protected requires --chat-id or --all")
     if args.limit is not None and args.limit < 1:

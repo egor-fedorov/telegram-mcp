@@ -104,3 +104,15 @@ def test_lease_protects_lock_file_and_rejects_symlinks(tmp_path: Path) -> None:
     link_session.symlink_to(target)
     with pytest.raises(ToolError, match="SESSION_LOCK_ERROR"):
         SessionLease(link_session).acquire()
+
+
+def test_lease_never_restricts_an_unrelated_lock_file(tmp_path, monkeypatch):
+    lock = tmp_path / "existing.token.lock"
+    lock.write_bytes(b"belongs to another program")
+    monkeypatch.setattr(
+        "telegram_mcp.adapters.session.protect_private_path",
+        lambda _: pytest.fail("unexpected permission change"),
+    )
+    with pytest.raises(ToolError, match="SESSION_LOCK_ERROR"):
+        SessionLease(tmp_path / "existing.token").acquire()
+    assert lock.read_bytes() == b"belongs to another program"
