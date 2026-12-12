@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 
 from mcp.server import MCPServer
 from mcp_types import CallToolResult
-from pydantic import AwareDatetime, Field, StringConstraints
+from pydantic import AwareDatetime, Field, PlainValidator, StringConstraints, ValidationError
 
 from telegram_mcp.adapters import wire
 from telegram_mcp.adapters.mcp.errors import Expose
@@ -18,7 +18,29 @@ from telegram_mcp.adapters.mcp.params import (
     TopicID,
 )
 from telegram_mcp.application.service import Service
-from telegram_mcp.domain.models import ContentType, MessageRef
+from telegram_mcp.domain.models import ContentType, MessageRef, ToolError
+
+
+def _parse_reference(value: object) -> str | MessageRef | None:
+    """Keep the original slot of a malformed object so one bad item cannot reject a batch."""
+    if isinstance(value, str):
+        return value
+    try:
+        return MessageRef.model_validate(value)
+    except ValidationError:
+        return None
+
+
+ReferenceInput = Annotated[
+    str | MessageRef | None,
+    PlainValidator(_parse_reference, json_schema_input_type=str | MessageRef),
+]
+
+
+def _require_reference(ref: ReferenceInput) -> str | MessageRef:
+    if ref is None:
+        raise ToolError("INVALID_REFERENCE", "Invalid chat or message ID.")
+    return ref
 
 
 def register(server: MCPServer[None], service: Service, expose: Expose) -> None:
@@ -154,7 +176,7 @@ def register(server: MCPServer[None], service: Service, expose: Expose) -> None:
     @server.tool(annotations=READONLY)
     @expose
     async def get_messages(
-        refs: Annotated[list[str | MessageRef], Field(min_length=1, max_length=100)],
+        refs: Annotated[list[ReferenceInput], Field(min_length=1, max_length=100)],
         text_offset: Annotated[int, Field(ge=0)] = 0,
         text_limit: Annotated[int, Field(ge=1, le=100000)] = 12000,
     ) -> Annotated[CallToolResult, wire.MessageResult]:
@@ -175,7 +197,7 @@ def register(server: MCPServer[None], service: Service, expose: Expose) -> None:
     @server.tool(annotations=READONLY)
     @expose
     async def get_album(
-        ref: str | MessageRef,
+        ref: ReferenceInput,
         scan_limit: Annotated[int, Field(ge=1, le=100, strict=True)] = 30,
     ) -> Annotated[CallToolResult, wire.AlbumResult]:
         """Read messages from one album around a member's Telegram URL or message reference.
@@ -192,12 +214,12 @@ def register(server: MCPServer[None], service: Service, expose: Expose) -> None:
         Explicit public channels require the existing read permission. This tool does not
         traverse linked discussions, download attachments, or mark messages read.
         """
-        return wire.encode(await service.get_album(ref, scan_limit))
+        return wire.encode(await service.get_album(_require_reference(ref), scan_limit))
 
     @server.tool(annotations=READONLY)
     @expose
     async def get_context(
-        ref: str | MessageRef,
+        ref: ReferenceInput,
         before: Annotated[int, Field(ge=0, le=30)] = 10,
         after: Annotated[int, Field(ge=0, le=30)] = 10,
         reply_depth: Annotated[int, Field(ge=0, le=10)] = 3,
@@ -207,16 +229,18 @@ def register(server: MCPServer[None], service: Service, expose: Expose) -> None:
         This is temporal context; use get_thread for all comments/replies in a discussion.
         Cross-chat reply traversal respects the server access policy.
         """
-        return wire.encode(await service.get_context(ref, before, after, reply_depth))
+        return wire.encode(
+            await service.get_context(_require_reference(ref), before, after, reply_depth)
+        )
 
     @server.tool(annotations=READONLY)
     @expose
     async def get_thread(
-        ref: str | MessageRef, limit: Limit = 30, cursor: str | None = None
+        ref: ReferenceInput, limit: Limit = 30, cursor: str | None = None
     ) -> Annotated[CallToolResult, wire.Page]:
         """Read replies to a group thread root or comments on a channel post, newest first.
 
         For channels the linked discussion group must also be permitted. thread_root identifies
         the root in that group; get_messages can fetch it. Unsupported threads return an error.
         """
-        return wire.encode(await service.get_thread(ref, limit, cursor))
+        return wire.encode(await service.get_thread(_require_reference(ref), limit, cursor))

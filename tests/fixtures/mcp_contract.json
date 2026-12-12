@@ -897,12 +897,13 @@
       "additionalProperties": false,
       "properties": {
         "chat_id": {
-          "pattern": "^-?[1-9]\\d*$",
+          "pattern": "^-?[1-9][0-9]{0,19}$",
           "title": "Chat Id",
           "type": "string"
         },
         "message_id": {
           "exclusiveMinimum": 0,
+          "maximum": 2147483647,
           "title": "Message Id",
           "type": "integer"
         }

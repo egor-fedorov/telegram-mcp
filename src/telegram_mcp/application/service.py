@@ -1,6 +1,6 @@
 """Thin application facade assembled from independently testable use cases."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import datetime
 from typing import Literal
 
@@ -392,7 +392,7 @@ class Service(OutboundService):
         )
 
     async def get_messages(
-        self, refs: list[str | MessageRef], text_offset: int = 0, text_limit: int = 12000
+        self, refs: Sequence[str | MessageRef | None], text_offset: int = 0, text_limit: int = 12000
     ) -> MessageResult:
         return await self._messages.get_messages(
             refs=refs, text_offset=text_offset, text_limit=text_limit

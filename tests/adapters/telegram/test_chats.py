@@ -190,9 +190,12 @@ async def test_public_exception_rejects_private_and_non_broadcast_entities(entit
         ("777000", "ACCESS_DENIED"),
         ("77700\u0660", "INVALID_REFERENCE"),
         ("77700\uff10", "INVALID_REFERENCE"),
+        ("https://[", "INVALID_REFERENCE"),
+        ("https://t.me:65536/example", "INVALID_REFERENCE"),
+        pytest.param("1" * 5000, "INVALID_REFERENCE", id="oversized-chat-id"),
     ],
 )
-async def test_resolve_chat_blocks_service_notifications_and_unicode_ids_before_rpc(
+async def test_resolve_chat_blocks_service_notifications_and_malformed_refs_before_rpc(
     ref: str, code: str
 ) -> None:
     settings = Settings()

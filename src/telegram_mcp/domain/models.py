@@ -10,6 +10,10 @@ from telegram_mcp.domain.auth_notifications import authentication_notice
 ChatType = Literal["private", "group", "channel", "bot", "saved"]
 ContentType = Literal["text", "photo", "video", "voice", "audio", "document", "other"]
 
+# Keep the bounded ASCII spelling used by attachment IDs, including marked peers.
+CHAT_ID_PATTERN = r"^-?[1-9][0-9]{0,19}$"
+MAX_MESSAGE_ID = 2**31 - 1
+
 
 class Model(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
@@ -71,8 +75,8 @@ class Folder(Model):
 
 
 class MessageRef(Model):
-    chat_id: str = Field(pattern=r"^-?[1-9]\d*$")
-    message_id: int = Field(gt=0)
+    chat_id: str = Field(pattern=CHAT_ID_PATTERN)
+    message_id: int = Field(gt=0, le=MAX_MESSAGE_ID, strict=True)
 
     @property
     def key(self) -> str:

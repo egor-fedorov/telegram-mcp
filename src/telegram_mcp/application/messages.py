@@ -1,5 +1,7 @@
 """Selected message, context, album and discussion reads with request-local grants."""
 
+from collections.abc import Sequence
+
 from telegram_mcp.application.access import AccessContext, AccessFactory
 from telegram_mcp.application.common import check_limit
 from telegram_mcp.application.ports import ChatPort, ExecutionLimits, MessagePort
@@ -40,7 +42,7 @@ class MessageReader:
         return resolved
 
     async def get_messages(
-        self, refs: list[str | MessageRef], text_offset: int = 0, text_limit: int = 12000
+        self, refs: Sequence[str | MessageRef | None], text_offset: int = 0, text_limit: int = 12000
     ) -> MessageResult:
         check_limit(len(refs))
         if text_offset < 0 or not 1 <= text_limit <= 100000:
@@ -51,6 +53,8 @@ class MessageReader:
         groups: dict[str, list[tuple[int, MessageRef]]] = {}
         for index, ref in enumerate(refs):
             try:
+                if ref is None:
+                    raise ToolError("INVALID_REFERENCE", "Invalid chat or message ID.")
                 resolved = await self.messages.resolve_message(ref)
                 groups.setdefault(resolved.chat_id, []).append((index, resolved))
             except ToolError as exc:

@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from pydantic import ValidationError
 from telethon import functions, types
 
 from telegram_mcp.adapters.config import Settings
@@ -24,6 +25,9 @@ async def test_link_resolution_and_rejection_of_external_links() -> None:
         chat_id="-1000000000123", message_id=44
     )
     assert await backend.resolve_message("12:44") == MessageRef(chat_id="12", message_id=44)
+    assert await backend.resolve_message("https://telegram.me:443/c/123/2147483647") == MessageRef(
+        chat_id="-1000000000123", message_id=2**31 - 1
+    )
     with pytest.raises(ToolError, match="INVALID_REFERENCE"):
         await backend.resolve_message("https://example.com/123/44")
     with pytest.raises(ToolError, match="INVALID_REFERENCE"):
@@ -41,6 +45,16 @@ async def test_link_resolution_and_rejection_of_external_links() -> None:
         "https://t.me/c/\u0661\u0662\u0663/\u0664\u0665",
         "https://t.me/c/0/1",
         "https://t.me/c/123/01",
+        "https://[",
+        "https://t.me:bad/c/123/1",
+        "https://t.me/c/123/1?comment=",
+        "https://t.me/c/123/1?comment=1&comment=",
+        "https://t.me/c/123/1?comment=2147483648",
+        "https://t.me/c/9223372036854775808/1",
+        pytest.param("1:" + "1" * 5000, id="oversized-message-id"),
+        pytest.param("1" * 5000 + ":1", id="oversized-chat-id"),
+        pytest.param("https://t.me/c/" + "1" * 5000 + "/1", id="oversized-channel-id"),
+        pytest.param("https://t.me/c/1/1?comment=" + "1" * 5000, id="oversized-comment-id"),
     ],
 )
 async def test_malformed_or_non_ascii_message_references_raise_invalid_reference(
@@ -49,6 +63,18 @@ async def test_malformed_or_non_ascii_message_references_raise_invalid_reference
     backend = TelegramBackend(Settings())
     with pytest.raises(ToolError, match="INVALID_REFERENCE"):
         await backend.resolve_message(bad_ref)
+
+
+@pytest.mark.parametrize("mid", [True, 1.0, "1", 0, -1, 2**31])
+def test_structured_reference_requires_strict_positive_int32(mid: object) -> None:
+    with pytest.raises(ValidationError):
+        MessageRef.model_validate({"chat_id": "1", "message_id": mid})
+
+
+@pytest.mark.parametrize("cid", ["0", "01", "-01", "1\u0661", "+1", "1" * 21])
+def test_structured_reference_requires_bounded_ascii_chat_id(cid: str) -> None:
+    with pytest.raises(ValidationError):
+        MessageRef(chat_id=cid, message_id=1)
 
 
 async def test_real_adapter_filters_dates_without_losing_pagination_position() -> None:
