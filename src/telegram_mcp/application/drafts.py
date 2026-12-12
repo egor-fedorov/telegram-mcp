@@ -9,10 +9,19 @@ from telegram_mcp.application.common import fingerprint
 from telegram_mcp.application.outbound_access import OutboundContext, require_confirmation
 from telegram_mcp.application.outbound_ports import Confirm
 from telegram_mcp.application.ports import CursorPort
+from telegram_mcp.domain.auth_notifications import authentication_notice
 from telegram_mcp.domain.models import Issue, ToolError
 from telegram_mcp.domain.outbound import Draft, DraftList, check_text
 from telegram_mcp.domain.policy import SERVICE_NOTIFICATIONS_ID
 from telegram_mcp.domain.references import is_canonical_chat_id
+
+
+def _check_draft_text(text: str) -> None:
+    check_text(text)
+    if authentication_notice(text):
+        raise ToolError(
+            "AUTH_NOTIFICATION_FILTERED", "This draft contains an authentication notice."
+        )
 
 
 @dataclass(frozen=True)
@@ -130,7 +139,7 @@ class DraftService:
                 "a separately confirmed send_file call, or create a text-only draft.",
             )
         if text or revision is None:
-            check_text(text)
+            _check_draft_text(text)
         chat = await self.context.recipient(chat_ref, "allow_drafts")
         account = await self.context.backend.account_id()
         current = await self._get(account, chat.id)
@@ -192,6 +201,8 @@ class DraftService:
                 raise ToolError(
                     "DRAFT_UNSUPPORTED", "Only a previous plain-text draft can be restored."
                 )
+            if previous.text:
+                _check_draft_text(previous.text)
             result = {
                 "applied": False,
                 "current": current.model_dump(mode="json"),
@@ -203,8 +214,6 @@ class DraftService:
                 raise ToolError(
                     "DRAFT_CONFLICT", "Restore requires the unchanged MCP-owned replacement."
                 )
-            if previous.text:
-                check_text(previous.text)
             self._check(current, expected_revision)
             await self.context.recipient(chat.id, "allow_drafts")
             if await self.context.backend.account_id() != account:

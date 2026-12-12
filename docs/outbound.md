@@ -125,6 +125,10 @@ native revision is unchanged. Replacing a user-created or user-modified draft fo
 `require_draft_overwrite_confirmation`. Turning it off preserves revision checks, conflict
 detection and the previous snapshot saved locally before replacement.
 
+Authentication notices are rejected before creating or replacing a draft and before
+previewing or restoring an earlier snapshot. An empty or whitespace-only `file_id`
+on `send_file` fails before a confirmation or journal entry.
+
 Native drafts support plain text. Legacy clients that supply `file_id` receive
 `DRAFT_ATTACHMENT_UNSUPPORTED` before any file read, upload, confirmation or draft write.
 Registered files remain available for a separately confirmed `send_file`; a draft request
@@ -203,8 +207,11 @@ Sending, callbacks and message actions advertise receipt lookup and journal list
 The private `account.outbound.sqlite3` beside the session holds reusable bytes, draft
 snapshots, cooldowns and the journal. It is bound to the Telegram account, not a temporary
 session authorization key. Keep it with the session when migrating installations.
-Deleting it loses deduplication protection. Terminal message bodies are cleared while
-keys, digests, random IDs and receipts remain. The journal refuses new operations at
+Deleting it loses deduplication protection. Terminal message bodies are cleared even
+when a confirmation is interrupted before dispatch. Keys, digests, random IDs and
+receipts remain. For bodies retained by older versions, preview
+`operations prune-payloads` under [local maintenance](#local-maintenance).
+The journal refuses new operations at
 100,000 records or 128 MiB of operation JSON; it does not evict old keys. Telegram's
 [random-ID contract](https://core.telegram.org/api/updates#updatemessageid-updates) supplies
 remote deduplication; network uncertainty is reported instead of guessed from message text.
