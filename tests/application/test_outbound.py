@@ -50,7 +50,7 @@ async def test_duplicate_while_awaiting_approval_does_not_ask_or_send_twice(tmp_
 
     async with outbound_fixture(tmp_path) as env:
         task = asyncio.create_task(env.service.send_message("1", "One", "key", confirm=confirm))
-        await entered.wait()
+        await asyncio.wait_for(entered.wait(), timeout=10)
         duplicate = await env.service.send_message("1", "One", "key", confirm=approve)
         assert duplicate.status == "pending" and not env.telegram.send_calls
         release.set()
@@ -147,7 +147,7 @@ async def test_cancel_after_remote_send_remains_unknown_and_reuses_random_id(tmp
 
         monkeypatch.setattr(env.telegram, "send", lose_reply)
         task = asyncio.create_task(env.service.send_message("1", "Hello", "key", confirm=approve))
-        await sent.wait()
+        await asyncio.wait_for(sent.wait(), timeout=10)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
@@ -170,7 +170,7 @@ async def test_cancel_during_confirmation_never_dispatches(tmp_path):
 
     async with outbound_fixture(tmp_path) as env:
         task = asyncio.create_task(env.service.send_message("1", "Hello", "key", confirm=waiting))
-        await entered.wait()
+        await asyncio.wait_for(entered.wait(), timeout=10)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
@@ -246,7 +246,7 @@ async def test_file_upload_failure_or_cancel_never_marks_operation_dispatched(tm
         task = asyncio.create_task(
             env.service.send_file("1", file.file_id, "CV", "upload-cancel", confirm=approve)
         )
-        await entered.wait()
+        await asyncio.wait_for(entered.wait(), timeout=10)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
