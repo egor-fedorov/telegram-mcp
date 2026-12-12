@@ -65,7 +65,8 @@ and [publishing guide](https://docs.pypi.org/trusted-publishers/using-a-publishe
    [selected-source live probe](live-validation.md). Live validation requires explicit
    source authorization; an offline check does not authorize account-wide reads.
 6. Review the artifacts and diff, open the release PR, and wait for the required
-   GitHub `checks` job. Squash-merge into `main` when the checks pass.
+   GitHub `checks` job. Follow the [merge policy](../CONTRIBUTING.md#merge-policy)
+   when the checks pass. Use squash for routine release preparation.
 
 See [CONTRIBUTING.md](../CONTRIBUTING.md) for the regular check commands and branch rules.
 Build outputs under `dist/` are generated artifacts; do not commit them.

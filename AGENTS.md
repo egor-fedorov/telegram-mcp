@@ -18,7 +18,10 @@
   human-created branches must still use the Conventional Branch prefixes above.
 - Use Conventional Commits for commit messages and PR titles.
 - Run `make check`, review the diff, and wait for the GitHub `checks` job before merging.
-- Squash-merge completed PRs. Start the next branch from the updated `main`.
+- Squash small, single-change and Dependabot PRs. Use a merge commit for PRs with
+  distinct, independently useful commits to preserve their original SHAs and authors.
+  Use the Conventional Commit PR title for the resulting commit. Start the next
+  branch from the updated `main`. See [merge policy](CONTRIBUTING.md#merge-policy).
 - Update `ROADMAP.md` with completed work. See `CONTRIBUTING.md` for contributor guidance.
 - Review dependency-update PRs manually; do not enable automatic merging.
 - Keep public changes in `CHANGELOG.md`. Follow `docs/releasing.md` for version tags

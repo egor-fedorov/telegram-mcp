@@ -122,9 +122,8 @@ catalog and messages. A new tool in an existing feature touches only that featur
 3. Run the relevant checks and open a pull request targeting `main`. Describe the
    problem, resulting behavior, and validation. Link a related issue or roadmap item
    when applicable. Update documentation for public behavior or configuration changes.
-4. Address review feedback and wait for the GitHub `checks` job to pass. Use squash
-   merge after review; the final PR title becomes the squash commit message. Do not push feature work
-   directly to `main`.
+4. Address review feedback and wait for the GitHub `checks` job to pass. Follow the
+   [merge policy](#merge-policy). Do not push feature work directly to `main`.
 
 The required `checks` job applies to repository owners too. Branch protection does
 not require updating every PR after each merge to `main`. Update and retest a branch
@@ -133,6 +132,21 @@ when conflicts or overlapping changes need integration checks.
 Keep changes focused. Propose a new direction with a feature request before expanding
 an agreed milestone. Add or update roadmap completion records only when their acceptance
 criteria are met; distinguish offline checks from any separately performed live validation.
+
+## Merge policy
+
+Choose the method during manual review. Use the Conventional Commit PR title and
+PR number as the subject of the resulting commit on `main`.
+
+- **Squash and merge** small changes, Dependabot updates and PRs that implement a
+  single change through intermediate fixes. Routine release preparation uses squash.
+- **Create a merge commit** when a PR contains distinct commits worth reviewing,
+  reverting or reusing individually. This preserves their original SHAs and authors
+  and adds a merge point for the PR. Keep each commit coherent and tested.
+
+Both methods require passing `checks`. GitHub deletes merged branches automatically.
+Use `git log --first-parent --oneline main` for a concise history of merged PRs or
+`git log --graph --oneline main` to see the individual commits retained by a merge.
 
 ## Dependencies and releases
 
@@ -158,7 +172,7 @@ Summarize routine dependency updates in one short entry per release; keep indivi
 package versions and review details in the dependency PRs and `uv.lock`. Describe
 security impact or required upgrade actions separately when users need to act.
 Release preparation belongs in a PR; a version tag is pushed only after that PR has
-been squash-merged and checked. Follow [the release procedure](docs/releasing.md) for
+been merged and checked. Follow [the release procedure](docs/releasing.md) for
 PyPI Trusted Publisher setup, artifact checks, tagging, and publication verification.
 Do not claim a PyPI release from a successful source build alone.
 

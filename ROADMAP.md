@@ -438,7 +438,7 @@ should address demonstrated needs and retain explicit permissions and bounded wo
 
 Start a Conventional Branch from current `main` for one bounded change. Add appropriate
 offline checks and documentation, open one focused PR, wait for the required GitHub
-`checks` job and squash-merge. Record completed work here and public changes in
-[CHANGELOG.md](CHANGELOG.md). Archive detailed completed contracts rather than growing
-this status document. See [CONTRIBUTING.md](CONTRIBUTING.md) and the separate
+`checks` job and follow the [merge policy](CONTRIBUTING.md#merge-policy). Record
+completed work here and public changes in [CHANGELOG.md](CHANGELOG.md). Archive detailed
+completed contracts under [docs/specs](docs/specs/README.md). See the separate
 [release procedure](docs/releasing.md).
