@@ -140,7 +140,20 @@ draft was rejected with `MediaInvalidError`; the presence of a `media` field in 
 TL schema was insufficient evidence for arbitrary file-draft support.
 Draft operations serialize per peer and recheck before and after saving. Telegram has
 no atomic draft compare-and-swap: another Telegram client can still edit during the
-save. A detected mismatch reports `DRAFT_CONFLICT`; do not overwrite it automatically.
+save. A detected mismatch reports `DRAFT_CONFLICT`. Read the new revision and keep
+the other edit until the user decides how to proceed.
+
+An explicit refusal from Telegram returns `DRAFT_REJECTED`. A missing acknowledgement,
+failed read-back or failure to store the verified revision returns `DRAFT_UNVERIFIED`.
+The change may already be visible. Do not retry the write automatically. Respect
+any `retry_after_seconds`, then use `get_draft` to check the current text and revision.
+If the intended change is present, stop. The server keeps the previous snapshot and
+does not claim ownership of a new, unverified revision. The optional audit log records
+the outcome as `unknown`.
+
+The same recovery rules apply to `drafts restore --apply`. Check the live draft in
+Telegram and inspect saved snapshots with `telegram-mcp drafts list --chat-id=CHAT_ID`.
+Applying a restore still requires the unchanged MCP-owned revision.
 
 ## Confirm and recover sends
 

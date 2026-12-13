@@ -168,7 +168,7 @@ def test_draft_auth_filter_ignores_draft_date_metadata_and_blocks_real_notices()
 
 
 async def test_native_text_draft_never_uploads_media():
-    client = AsyncMock()
+    client = AsyncMock(return_value=True)
     client.is_connected = Mock(return_value=True)
     client.get_input_entity.return_value = types.InputPeerUser(1, 2)
     gateway = DraftGateway(TelegramRuntime(Settings(), client=client))
@@ -178,6 +178,39 @@ async def test_native_text_draft_never_uploads_media():
     assert rpc.message == "My draft" and rpc.no_webpage and rpc.media is None
     assert client.await_count == 1
     client.upload_file.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("reply", "code"),
+    [
+        (False, "DRAFT_REJECTED"),
+        (None, "DRAFT_UNVERIFIED"),
+        (TimeoutError(), "DRAFT_UNVERIFIED"),
+        (errors.ServerError(None, "INTERNAL", 500), "DRAFT_UNVERIFIED"),
+        (errors.FloodWaitError(None, capture=15), "RATE_LIMITED"),
+    ],
+)
+async def test_draft_requires_positive_acknowledgement_without_replaying(reply, code):
+    client = AsyncMock(side_effect=[reply])
+    client.is_connected = Mock(return_value=True)
+    client.get_input_entity.return_value = types.InputPeerUser(1, 2)
+    gateway = DraftGateway(TelegramRuntime(Settings(), client=client))
+    with pytest.raises(ToolError, match=code) as caught:
+        await gateway.save("1", "Private draft")
+    client.assert_awaited_once()
+    assert "Private draft" not in str(caught.value)
+    if code == "DRAFT_UNVERIFIED":
+        assert not caught.value.retryable and "get_draft" in caught.value.detail
+
+
+async def test_draft_resolution_timeout_precedes_dispatch():
+    client = AsyncMock()
+    client.is_connected = Mock(return_value=True)
+    client.get_input_entity.side_effect = TimeoutError
+    gateway = DraftGateway(TelegramRuntime(Settings(), client=client))
+    with pytest.raises(ToolError, match="CONNECTION_ERROR"):
+        await gateway.save("1", "Draft")
+    client.assert_not_awaited()
 
 
 @pytest.mark.parametrize(

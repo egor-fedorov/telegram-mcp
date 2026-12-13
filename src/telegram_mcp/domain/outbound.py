@@ -121,6 +121,17 @@ class DraftList(Model):
     issues: list[Issue] = Field(default_factory=list)
 
 
+def unverified_draft(reason: str, retry_after: int | None = None) -> ToolError:
+    """A read can resolve the current state. Replaying a draft write could overwrite it."""
+    wait = f" Wait {retry_after} seconds." if retry_after else ""
+    return ToolError(
+        "DRAFT_UNVERIFIED",
+        f"{reason}{wait} Check the current revision with get_draft before any further changes. "
+        "Do not repeat the write automatically.",
+        retry_after,
+    )
+
+
 class SendRequest(Model):
     chat_ref: str
     text: str = ""

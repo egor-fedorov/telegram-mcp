@@ -72,7 +72,7 @@ def register(
         """Create a native text-only draft when empty.
 
         Changes Telegram state but does not send. Requires allow_drafts and read+write grants.
-        An existing draft returns DRAFT_EXISTS; read it before choosing update_draft.
+        On DRAFT_EXISTS or DRAFT_UNVERIFIED, call get_draft before any further changes.
         """
         return wire.encode(await service.create_draft(chat_ref, text, file_id))
 
@@ -90,6 +90,7 @@ def register(
 
         Server-owned unchanged drafts need no prompt. Telegram has no atomic compare-and-swap;
         a user edit during the save can still race. Only plain text is supported.
+        On DRAFT_UNVERIFIED, call get_draft before any further changes.
         """
         return wire.encode(
             await service.update_draft(

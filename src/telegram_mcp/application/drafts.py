@@ -1,6 +1,7 @@
 """Optimistic native draft updates without holding locks during user confirmation."""
 
 import asyncio
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import timedelta
 from weakref import WeakValueDictionary
@@ -11,7 +12,7 @@ from telegram_mcp.application.outbound_ports import Confirm
 from telegram_mcp.application.ports import CursorPort
 from telegram_mcp.domain.auth_notifications import authentication_notice
 from telegram_mcp.domain.models import Issue, ToolError
-from telegram_mcp.domain.outbound import Draft, DraftList, check_text
+from telegram_mcp.domain.outbound import Draft, DraftList, check_text, unverified_draft
 from telegram_mcp.domain.policy import SERVICE_NOTIFICATIONS_ID
 from telegram_mcp.domain.references import is_canonical_chat_id
 
@@ -236,22 +237,44 @@ class DraftService:
         try:
             await self.context.backend.save_draft(latest.chat_id, text)
         except ToolError as exc:
-            if exc.code == "RATE_LIMITED" and exc.retry_after:
-                await self.context.store.set_cooldown(
-                    account,
-                    exc.scope or "account",
-                    self.context.clock.utc_now() + timedelta(seconds=exc.retry_after),
-                )
+            await self._record_wait(account, exc)
             raise
-        observed = await self.context.backend.draft(latest.chat_id)
+
+        # A failed verification must never turn an accepted write into a retryable error.
+        try:
+            observed = await self.context.backend.draft(latest.chat_id)
+        except (ToolError, OSError) as exc:
+            delay = None
+            if isinstance(exc, ToolError):
+                delay = exc.retry_after
+                # A local cooldown failure must not mask the accepted write either.
+                with suppress(ToolError):
+                    await self._record_wait(account, exc)
+            raise unverified_draft(
+                "Telegram accepted the draft save, but the draft could not be read back.",
+                delay,
+            ) from None
         if observed.text != text or observed.has_media or not observed.supported:
             raise ToolError(
                 "DRAFT_CONFLICT",
                 "The observed draft differs from the requested draft. Read it again.",
             )
-        observed.owned = owned
-        await self.context.store.save_draft(account, observed, previous)
+        observed = observed.model_copy(update={"owned": owned})
+        try:
+            await self.context.store.save_draft(account, observed, previous)
+        except (ToolError, OSError):
+            raise unverified_draft(
+                "Telegram saved the draft, but the verified revision could not be stored locally."
+            ) from None
         return observed
+
+    async def _record_wait(self, account: str, exc: ToolError) -> None:
+        if exc.code == "RATE_LIMITED" and exc.retry_after:
+            await self.context.store.set_cooldown(
+                account,
+                exc.scope or "account",
+                self.context.clock.utc_now() + timedelta(seconds=exc.retry_after),
+            )
 
     async def _previous_snapshot(self, account: str, latest: Draft) -> Draft:
         if not latest.owned:
