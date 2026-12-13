@@ -14,6 +14,8 @@ from pydantic import (
     Field,
     PrivateAttr,
     SecretStr,
+    StrictBool,
+    StrictInt,
     ValidationError,
     field_validator,
 )
@@ -49,26 +51,26 @@ class Settings(Model):
         default_factory=lambda: user_data_path("telegram-mcp") / "account.session"
     )
     allowed_chat_ids: list[str] = Field(default_factory=list)
-    allowed_folder_ids: list[int] = Field(default_factory=list)
-    allow_all_chats: bool = False
-    allow_public_channel_reads: bool = False
-    allow_public_channel_discovery: bool = False
-    allow_attachment_downloads: bool = False
-    allow_outbound_inspection: bool = Field(default=False, strict=True)
-    outbound_audit: bool = Field(default=False, strict=True)
+    allowed_folder_ids: list[StrictInt] = Field(default_factory=list)
+    allow_all_chats: StrictBool = False
+    allow_public_channel_reads: StrictBool = False
+    allow_public_channel_discovery: StrictBool = False
+    allow_attachment_downloads: StrictBool = False
+    allow_outbound_inspection: StrictBool = False
+    outbound_audit: StrictBool = False
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "WARNING"
-    http_access_log: bool = Field(default=False, strict=True)
-    allow_drafts: bool = False
-    allow_send_messages: bool = False
-    allow_send_files: bool = False
-    allow_bot_callbacks: bool = False
+    http_access_log: StrictBool = False
+    allow_drafts: StrictBool = False
+    allow_send_messages: StrictBool = False
+    allow_send_files: StrictBool = False
+    allow_bot_callbacks: StrictBool = False
     allowed_write_chat_ids: list[str] = Field(default_factory=list)
-    allow_all_write_chats: bool = Field(default=False, strict=True)
-    allow_one_off_sends: bool = Field(default=False, strict=True)
-    require_send_message_confirmation: bool = Field(default=True, strict=True)
-    require_send_file_confirmation: bool = Field(default=True, strict=True)
-    require_bot_callback_confirmation: bool = Field(default=True, strict=True)
-    require_draft_overwrite_confirmation: bool = Field(default=True, strict=True)
+    allow_all_write_chats: StrictBool = False
+    allow_one_off_sends: StrictBool = False
+    require_send_message_confirmation: StrictBool = True
+    require_send_file_confirmation: StrictBool = True
+    require_bot_callback_confirmation: StrictBool = True
+    require_draft_overwrite_confirmation: StrictBool = True
     message_actions: ActionPolicy = Field(default_factory=ActionPolicy)
     allowed_upload_directories: list[LocalPath] = Field(default_factory=list)
     archive_directory: LocalPath | None = None

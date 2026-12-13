@@ -25,6 +25,10 @@ def clear_telegram_environment(monkeypatch: pytest.MonkeyPatch) -> None:
         ('api_id = "sensitive-value"', "api_id"),
         ("rpc_timeout_seconds = 0", "rpc_timeout_seconds"),
         ('allowed_folder_ids = ["sensitive-value"]', "allowed_folder_ids.0"),
+        ('allowed_folder_ids = [7, "8"]', "allowed_folder_ids.1"),
+        ("allowed_folder_ids = [7, true]", "allowed_folder_ids.1"),
+        ("allowed_folder_ids = [7, false]", "allowed_folder_ids.1"),
+        ("allowed_folder_ids = [7, 8.0]", "allowed_folder_ids.1"),
         ('api_hash = ["sensitive-value"]', "api_hash"),
         ('api_hash = ""', "api_hash"),
         ('unknown_setting = "sensitive-value"', "unknown_setting"),
@@ -253,18 +257,38 @@ def test_http_dispatch_uses_shared_server(tmp_path: Path, monkeypatch: pytest.Mo
     dependencies_.serve_http.assert_called_once()
 
 
-def test_cli_configuration_failure_is_stderr_only(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("command", ["config check", "serve --transport http"])
+@pytest.mark.parametrize(
+    ("content", "key"),
+    [
+        ('api_id = "sensitive-value"', "api_id"),
+        ('allow_all_chats = "yes"', "allow_all_chats"),
+        ("allow_drafts = 1", "allow_drafts"),
+        ("allowed_folder_ids = [true]", "allowed_folder_ids.0"),
+    ],
+)
+def test_cli_rejects_invalid_configuration_before_dispatch(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: str,
+    content: str,
+    key: str,
 ) -> None:
     path = tmp_path / "config.toml"
-    path.write_text('api_id = "sensitive-value"\n', encoding="utf-8")
-    monkeypatch.setattr("sys.argv", ["telegram-mcp", "--config", str(path), "serve"])
+    original = f'api_hash = "sensitive-value"\n{content}\n'
+    path.write_text(original, encoding="utf-8")
+    monkeypatch.setattr("sys.argv", ["telegram-mcp", "--config", str(path), *command.split()])
+    deps = dependencies()
     with pytest.raises(SystemExit) as caught:
-        main(dependencies())
+        main(deps)
     assert caught.value.code == 1
     output = capsys.readouterr()
-    assert output.out == "" and "api_id" in output.err
+    assert output.out == "" and "INVALID_CONFIGURATION" in output.err and key in output.err
     assert "sensitive-value" not in output.err
+    assert path.read_text(encoding="utf-8") == original
+    assert isinstance(deps.backend_factory, Mock)
+    deps.backend_factory.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -348,9 +372,16 @@ async def test_configure_never_persists_env_overrides_into_config(
     monkeypatch.setenv("TELEGRAM_API_HASH", "env-only-secret")
     monkeypatch.setenv("TELEGRAM_SESSION_PATH", str(tmp_path / "env.session"))
     settings = load_settings(path)
+    assert settings.credentials() == (999, "env-only-secret")
+    assert settings.session_path == tmp_path / "env.session"
     monkeypatch.setattr("telegram_mcp.adapters.cli.sys.stdin.isatty", lambda: True)
-    monkeypatch.setattr("builtins.input", lambda _: "")
-    await configure(settings, path, lambda _: FakeBackend())
+    replies = iter(["7", "", "yes", "", "", "", "y"])
+    monkeypatch.setattr("builtins.input", lambda _: next(replies))
+    backend = FakeBackend(folders=[Folder(id=7, title="Jobs", position=0)])
+    await configure(settings, path, lambda _: backend)
+    updated = load_settings(path)
+    assert updated.allowed_folder_ids == [7]
+    assert updated.allow_public_channel_reads is True
     saved = path.read_text(encoding="utf-8")
     assert "env-only-secret" not in saved
     assert "api_id" not in saved

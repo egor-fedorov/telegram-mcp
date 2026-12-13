@@ -49,6 +49,26 @@ The server reads its configuration on startup. Restart it after editing permissi
 port, or paths. A proxy's settings select the endpoint and token; they do not override
 the server's read policy or create per-client permissions.
 
+### Check permission types when upgrading
+
+Permission flags require unquoted TOML booleans. Folder IDs require integers.
+Earlier versions accepted some strings and numbers as booleans and interpreted
+`[true]` as folder ID `[1]`. Check which sources you intended to authorize
+before correcting the file.
+
+| Previously accepted | How to update |
+| --- | --- |
+| `allow_all_chats = "yes"` | Use `false` for restricted access. Use `true` only if you intend to grant account-wide reads. |
+| `allow_drafts = 1` | Use `true` to enable drafts or `false` to disable them. |
+| `allowed_folder_ids = [true]` or `["7"]` | Use verified numeric IDs such as `[7]`, or `[]` for no folder grants. |
+
+Run `telegram-mcp --config /absolute/private/config.toml config check` before
+restarting. Invalid settings stop startup and identify the key or list element.
+The check leaves the file untouched. Interactive `configure` still accepts yes/no
+answers and writes typed TOML values.
+
+### Outbound permissions
+
 The outbound stage adds `allow_drafts`, `allow_send_messages`,
 `allow_send_files` and `allow_bot_callbacks` (all false), plus
 `allowed_write_chat_ids` and `allowed_upload_directories` (both empty). Upload directories
@@ -57,8 +77,8 @@ and an explicit write ID by default. The 0.8.0 `allow_all_write_chats` and
 `allow_one_off_sends` add broader recipient modes. Independent forms use
 `require_send_message_confirmation`, `require_send_file_confirmation`,
 `require_bot_callback_confirmation` and `require_draft_overwrite_confirmation`.
-These six policies accept strict TOML booleans, have no environment/CLI/MCP overrides,
-and require a server restart. `configure --section outbound` edits these policies in the local file. See
+These policies have no environment or MCP overrides.
+`configure --section outbound` edits them in the local file. See
 [outbound workflows](outbound.md#recipient-modes-and-independent-forms) for precedence,
 defaults and the read checks retained by drafts, callbacks and replies.
 

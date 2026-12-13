@@ -31,9 +31,11 @@ def test_outbound_policy_defaults_and_local_only_roundtrip(tmp_path, monkeypatch
     assert getattr(load_settings(path).write_policy(), name) is not default
 
 
-@pytest.mark.parametrize("name", OUTBOUND_POLICY_DEFAULTS)
-@pytest.mark.parametrize("value", ['"false"', '"true"', "0", "1"])
-def test_outbound_policy_requires_toml_booleans(tmp_path, name, value):
+@pytest.mark.parametrize(
+    "name", [name for name, field in Settings.model_fields.items() if field.annotation is bool]
+)
+@pytest.mark.parametrize("value", ['"false"', '"true"', '"yes"', "0", "1"])
+def test_boolean_settings_require_toml_booleans(tmp_path, name, value):
     path = tmp_path / "config.toml"
     path.write_text(f"{name} = {value}\n", encoding="utf-8")
     with pytest.raises(ToolError, match=name):
