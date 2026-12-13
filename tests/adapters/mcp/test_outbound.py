@@ -3,6 +3,7 @@
 import json
 from types import SimpleNamespace
 from typing import Any, cast
+from unittest.mock import AsyncMock
 
 import pytest
 from mcp.client import Client
@@ -15,6 +16,35 @@ from telegram_mcp.adapters.tool_gate import ToolCallGate
 from telegram_mcp.domain.models import ToolError
 from telegram_mcp.domain.outbound import CallbackReceipt, OutboundOperation, SendReceipt
 from tests.support.outbound import outbound_fixture
+
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+@pytest.mark.parametrize("cause", ["RATE_LIMITED", "AUTH_NOTIFICATION_FILTERED"])
+async def test_unverified_draft_returns_safe_recovery_advice(tmp_path, monkeypatch, mode, cause):
+    async with outbound_fixture(tmp_path) as env:
+        original_read = env.telegram.draft
+        save = AsyncMock(wraps=env.telegram.save_draft)
+
+        async def read(chat_id):
+            if save.await_count:
+                delay = 15 if cause == "RATE_LIMITED" else None
+                raise ToolError(cause, "private diagnostic", delay)
+            return await original_read(chat_id)
+
+        monkeypatch.setattr(env.telegram, "save_draft", save)
+        monkeypatch.setattr(env.telegram, "draft", read)
+        async with Client(create_server(env.service, owns_service=False), mode=mode) as client:
+            result = await client.call_tool("create_draft", {"chat_ref": "1", "text": "private"})
+        save.assert_awaited_once()
+        assert result.is_error and "private" not in str(result.content)
+        assert result.content[0].type == "text"
+        issue = json.loads(result.content[0].text.split(": ", 1)[-1])
+        assert issue["code"] == "DRAFT_UNVERIFIED" and "get_draft" in issue["message"]
+        waits = await env.store.cooldowns("101", env.clock.utc_now())
+        if cause == "RATE_LIMITED":
+            assert issue["retry_after_seconds"] == 15 and "account" in waits
+        else:
+            assert "retry_after_seconds" not in issue and not waits
 
 
 async def test_blank_file_id_returns_tool_error_without_creating_an_operation(tmp_path):

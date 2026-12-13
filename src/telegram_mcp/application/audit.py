@@ -51,7 +51,8 @@ async def observe[R](
         stage = "awaiting_confirmation"
         raise
     except ToolError as exc:
-        stage, code = "failed", exc.code
+        code = exc.code
+        stage = "unknown" if code == "DRAFT_UNVERIFIED" else "failed"
         raise
     finally:
         _event.reset(token)

@@ -130,6 +130,8 @@ use `update_draft` with its current revision. Native drafts support plain text o
 `file_id` returns `DRAFT_ATTACHMENT_UNSUPPORTED`. Keep registered files for a separately
 requested `send_file`; do not turn a draft request into a send. Drafts change Telegram
 state but do not send.
+After `DRAFT_UNVERIFIED`, respect any wait and use `get_draft` to check the result.
+Never replay the write automatically. If the intended text is present, stop.
 
 For `send_message` / `send_file`, keep a stable `idempotency_key` for this exact action.
 Inspect the per-action confirmation flags in `get_status`: a locally disabled form

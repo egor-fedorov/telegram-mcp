@@ -8,6 +8,8 @@ A version entry describes its target artifact. Verify publication on [PyPI](http
 
 ### Fixes
 
+- Permission flags now require TOML booleans and folder IDs require integers. [Check older profiles](docs/configuration.md#check-permission-types-when-upgrading) before restarting.
+- Draft writes distinguish explicit rejection from an unverified outcome. After `DRAFT_UNVERIFIED`, read the current draft before making further changes.
 - Require exact CLI options and an existing explicitly selected profile, except when creating it with `login`. Reject blank storage paths and conflicting token locations.
 - Preserve existing directory permissions, refuse shared writable storage and validate the token before rotation. Shared HTTP servers on POSIX can restart immediately after closing active connections.
 - Reject authentication notices before changing a draft and blank file IDs before starting a send. Clear terminal operation bodies even when confirmation is interrupted.

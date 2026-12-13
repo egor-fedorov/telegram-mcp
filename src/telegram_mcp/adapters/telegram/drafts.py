@@ -10,7 +10,7 @@ from telegram_mcp.adapters.telegram.metadata import normalize_entities
 from telegram_mcp.adapters.telegram.runtime import TelegramRuntime
 from telegram_mcp.domain.auth_notifications import authentication_notice_in
 from telegram_mcp.domain.models import ToolError, message_auth_fragments
-from telegram_mcp.domain.outbound import Draft
+from telegram_mcp.domain.outbound import Draft, unverified_draft
 
 DRAFT_BATCH_SIZE = 20
 
@@ -125,13 +125,14 @@ class DraftGateway:
     async def save(self, chat: str, text: str) -> None:
         client = await self.runtime.ensure()
         peer = await self.runtime.call(client.get_input_entity(int(chat)))
-        await self.runtime.write_call(
-            client(
-                functions.messages.SaveDraftRequest(
-                    peer=peer,
-                    message=text,
-                    no_webpage=True,
-                )
-            ),
-            scope=f"draft:{chat}",
-        )
+        request = functions.messages.SaveDraftRequest(peer=peer, message=text, no_webpage=True)
+        try:
+            accepted = await self.runtime.write_call(client(request), scope=f"draft:{chat}")
+        except ToolError as exc:
+            if exc.code in ("CONNECTION_ERROR", "TELEGRAM_UNAVAILABLE"):
+                raise unverified_draft("Telegram did not confirm the draft save.") from None
+            raise
+        if accepted is False:
+            raise ToolError("DRAFT_REJECTED", "Telegram rejected the draft save.")
+        if accepted is not True:
+            raise unverified_draft("Telegram returned an unexpected draft save response.")

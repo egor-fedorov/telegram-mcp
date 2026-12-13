@@ -4,6 +4,7 @@
 # api_hash = "your-local-value"
 # session_path = "/absolute/private/path/account.session"
 
+# Use unquoted true/false for permissions and integers for folder IDs, e.g. [7].
 # Default: no message access. Folder names are discovered via list_folders or configure.
 allowed_folder_ids = []
 allowed_chat_ids = []
