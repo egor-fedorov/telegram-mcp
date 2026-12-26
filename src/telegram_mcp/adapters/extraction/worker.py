@@ -24,6 +24,8 @@ def _preload_parsers() -> None:
         "lxml.etree",
         "pypdf",
         "pypdf.errors",
+        # pypdf 7 lazily imports standard library modules when creating its first reader.
+        "pypdf.filters",
     ):
         importlib.import_module(name)
 

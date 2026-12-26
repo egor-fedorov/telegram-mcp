@@ -71,7 +71,7 @@ Headers, footers, notes, comments, text boxes and revisions are outside coverage
 detected omissions produce DOCUMENT_CONTENT_OMITTED. Embedded objects and external
 relationships are never executed or fetched.
 
-Use the optional extraction extra: pypdf>=6.21.4,<7 and python-docx>=1.2,<2.
+Use the optional extraction extra: pypdf>=7.2.0,<8 and python-docx>=1.2,<2.
 Keep parser imports in the disposable worker. The MCPB proxy needs no extra; install
 it in the environment of the session-owning HTTP/STDIO server.
 
