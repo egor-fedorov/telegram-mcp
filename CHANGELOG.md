@@ -6,6 +6,8 @@ A version entry describes its target artifact. Verify publication on [PyPI](http
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-26
+
 ### Maintenance
 
 - Refresh dependencies and CI actions. MCP 2.4 or newer is required for consistent input schemas without redundant field titles.
@@ -19,15 +21,14 @@ A version entry describes its target artifact. Verify publication on [PyPI](http
 - Add optional compact allowlists, independent journal health and the last successful extraction worker's isolation report to `get_status`.
 - Persist filtered bot replies before observation and reserve journal capacity transactionally. Count UTF-8 bytes and keep existing keys recoverable at capacity.
 - Release completed history exports for eviction, reuse checkpoint connections during polling and list watch summaries without reading pending deliveries. Preview stale logins with `watches prune-inactive` before explicit cleanup.
-- Migrate the watch and outbound databases to schema 2 on first use. Stop all owners and [back up local state before upgrading](docs/configuration.md#local-operator-commands). Older binaries cannot read the migrated stores.
+- Migrate the watch and outbound databases to schema 2 on first use. Stop all owners and [back up local state before upgrading](https://github.com/egor-fedorov/telegram-mcp/blob/v0.11.0/docs/configuration.md#local-operator-commands). Older binaries cannot read the migrated stores.
 
 ### Fixes
 
 - Bind message batches and history to their source, resolve repeated usernames once per call, share catalog snapshots and use history when sender and link filters would produce an empty Telegram search.
 - Preserve overload delays and distinguish rejected tokens and expired sessions through `connect`. Bound phone login requests separately from user input.
 - Check archive manifest size before parsing, validate worker output off the event loop and make final watch acknowledgements explicit.
-
-- Permission flags now require TOML booleans and folder IDs require integers. [Check older profiles](docs/configuration.md#check-permission-types-when-upgrading) before restarting.
+- Permission flags now require TOML booleans and folder IDs require integers. [Check older profiles](https://github.com/egor-fedorov/telegram-mcp/blob/v0.11.0/docs/configuration.md#check-permission-types-when-upgrading) before restarting.
 - Draft writes distinguish explicit rejection from an unverified outcome. After `DRAFT_UNVERIFIED`, read the current draft before making further changes.
 - Require exact CLI options and an existing explicitly selected profile, except when creating it with `login`. Reject blank storage paths and conflicting token locations.
 - Preserve existing directory permissions, refuse shared writable storage and validate the token before rotation. Shared HTTP servers on POSIX can restart immediately after closing active connections.

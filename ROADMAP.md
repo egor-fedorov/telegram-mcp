@@ -13,6 +13,7 @@ Telegram Context MCP reads permitted sources, tracks changes and offers opt-in o
 
 | Release | Scope |
 | --- | --- |
+| [0.11](docs/validation-0.11.0.md) | Recovery, source checks, bounded reads and operator diagnostics |
 | [0.10](docs/validation-0.10.0.md) | Capability-specific tools, operator commands and autostart templates |
 | [0.9](docs/validation-0.9.0.md) | Single-message actions and button URL search |
 | [0.8](docs/validation-0.8.md) | Recipient policies, operation inspection and build identity |
