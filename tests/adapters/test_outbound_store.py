@@ -460,3 +460,29 @@ async def test_byte_quota_rolls_back_and_migrates_existing_unicode_keys(tmp_path
         assert (await store.journal_health())["bytes_used"] == len(op.model_dump_json().encode())
     finally:
         await store.close()
+
+
+@pytest.mark.parametrize("data", [b"", b"1234", b"12345"])
+def test_upload_byte_boundary_closes_the_file_handle(tmp_path, data):
+    path = tmp_path / "upload"
+    path.write_bytes(data)
+    if len(data) == 4:
+        assert read_allowed_file(path, (tmp_path,), 4) == data
+    else:
+        with pytest.raises(ToolError, match="FILE_TOO_LARGE"):
+            read_allowed_file(path, (tmp_path,), 4)
+    path.rename(tmp_path / "after")
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Native Windows CRT handles")
+def test_windows_redirected_upload_closes_crt_handle(tmp_path, monkeypatch):
+    win32file = pytest.importorskip("win32file")
+
+    path = tmp_path / "upload"
+    path.write_bytes(b"synthetic")
+    monkeypatch.setattr(
+        win32file, "GetFinalPathNameByHandle", lambda *args: str(tmp_path / "other")
+    )
+    with pytest.raises(ToolError, match="FILE_ACCESS_DENIED"):
+        read_allowed_file(path, (tmp_path,), 20)
+    path.rename(tmp_path / "after")

@@ -543,3 +543,16 @@ async def test_http_failure_survives_sdk_without_replaying(
                 if status == 503:
                     assert '"retry_after_seconds":37' in text
                 assert rejected == [status] and not backend.backend_calls
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows exclusive listener ownership")
+def test_windows_listener_remains_exclusive_until_close_and_rebinds_afterwards():
+    with socket.socket() as first:
+        bind_loopback(first, 0)
+        port = first.getsockname()[1]
+        first.listen()
+        with socket.socket() as second, pytest.raises(OSError):
+            bind_loopback(second, port)
+    with socket.socket() as restarted:
+        bind_loopback(restarted, port)
+        restarted.listen()

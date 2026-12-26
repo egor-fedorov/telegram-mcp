@@ -41,7 +41,15 @@ class JournalHealth(TypedDict):
 
 
 @with_config(CONFIG)
+class WorkerIsolation(TypedDict):
+    landlock: bool
+    windows_job: bool
+    memory_limit_bytes: int | None
+
+
+@with_config(CONFIG)
 class Status(TypedDict):
+    last_extraction_worker: WorkerIsolation | None
     journal: JournalHealth
     allowed_chat_ids_count: NotRequired[int]
     allowed_chat_ids_truncated: NotRequired[bool]

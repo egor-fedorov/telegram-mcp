@@ -51,9 +51,11 @@ def _checked_copy(path: Path, *, sha256: str, source: ArchiveSource | None) -> S
     metadata = path.parent / "metadata.json"
     if path.parent.is_symlink() or path.is_symlink() or metadata.is_symlink():
         raise OSError("Redirected copy")
-    if len(metadata.read_bytes()) > _MAX_METADATA_BYTES:
+    with metadata.open("rb") as stream:
+        raw = stream.read(_MAX_METADATA_BYTES + 1)
+    if len(raw) > _MAX_METADATA_BYTES:
         raise ValueError("Oversized metadata")
-    manifest = json.loads(metadata.read_text(encoding="utf-8"))
+    manifest = json.loads(raw.decode("utf-8"))
     data = _read_bounded(path)
     if not isinstance(manifest, dict) or set(manifest) != _MANIFEST_KEYS:
         raise ValueError("Invalid metadata fields")

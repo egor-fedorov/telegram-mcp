@@ -255,6 +255,7 @@ class Service(OutboundService):
         policy = self._policies.current()
         writes = self._write_policy()
         extraction_available = self._extractions.parser.available
+        status["last_extraction_worker"] = getattr(self._extractions.parser, "last_isolation", None)
         stored: list[dict[str, object]] = []
         journal: dict[str, object] = {"cooldowns_fresh": False, "state": "unchecked"}
         if (
