@@ -27,7 +27,28 @@ class ServerInfo(BuildInfo):
 
 
 @with_config(CONFIG)
+class JournalHealth(TypedDict):
+    state: Literal["unchecked", "ready", "full", "unavailable"]
+    cooldowns_fresh: bool
+    error: NotRequired[str]
+    entries: NotRequired[int]
+    max_entries: NotRequired[int]
+    bytes_used: NotRequired[int]
+    reserved_bytes: NotRequired[int]
+    max_bytes: NotRequired[int]
+    full: NotRequired[bool]
+    warning: NotRequired[bool]
+
+
+@with_config(CONFIG)
 class Status(TypedDict):
+    journal: JournalHealth
+    allowed_chat_ids_count: NotRequired[int]
+    allowed_chat_ids_truncated: NotRequired[bool]
+    allowed_write_chat_ids_count: NotRequired[int]
+    allowed_write_chat_ids_truncated: NotRequired[bool]
+    allowed_folder_ids_count: NotRequired[int]
+    allowed_folder_ids_truncated: NotRequired[bool]
     server: ServerInfo
     connect: BuildInfo | None
     authorized: bool | None

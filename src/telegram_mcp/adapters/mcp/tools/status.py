@@ -20,15 +20,18 @@ def register(server: MCPServer[None], service: Service, expose: Expose) -> None:
 
     @server.tool(annotations=READONLY)
     @expose
-    async def get_status(ctx: Context[None, Any]) -> Annotated[CallToolResult, wire.Status]:
+    async def get_status(
+        ctx: Context[None, Any], compact: bool = False
+    ) -> Annotated[CallToolResult, wire.Status]:
         """Check running build identity, fresh Telegram authorization and configured capabilities.
 
         authorized is true if confirmed, false if missing/revoked, or null if the check failed.
-        error explains a failure; connected is reported independently.
+        Connection and journal health are independent. compact caps each allowlist at ten
+        IDs and includes total counts and truncation flags. Check journal.cooldowns_fresh.
         """
         return wire.encode(
             {
-                **await service.get_status(),
+                **await service.get_status(compact=compact),
                 "confirmation_supported": supports_confirmation(ctx),
                 "server": info,
                 "connect": None,

@@ -310,7 +310,7 @@ async def test_outbound_store_persists_connection_and_sets_user_version(tmp_path
         assert set(batch) == {"1", "2"} and batch["1"].text == "D1" and batch["2"].text == "D2"
         assert opens == 1
         with closing(sqlite3.connect(store.path)) as db:
-            assert db.execute("PRAGMA user_version").fetchone()[0] == 1
+            assert db.execute("PRAGMA user_version").fetchone()[0] == 2
     finally:
         await store.close()
 
@@ -406,5 +406,57 @@ async def test_prune_payloads_batches_beyond_chunk_size_and_skips_empty_payloads
         assert pending is not None and pending.payload == {"text": "keep-me"}
         pruned = await store.operation("one", "sent-269")
         assert pruned is not None and pruned.payload == {}
+    finally:
+        await store.close()
+
+
+async def test_byte_quota_rolls_back_and_migrates_existing_unicode_keys(tmp_path, monkeypatch):
+    from telegram_mcp.adapters.journal_quota import RECEIPT_RESERVE
+
+    store = OutboundStore(tmp_path / "account.session")
+    op = OutboundOperation(
+        operation_id="one",
+        account_id="one",
+        idempotency_key="one",
+        kind="message",
+        request_hash="hash",
+        payload={"text": "é😃"},
+        chat_id="1",
+        random_id=123,
+        receipt=SendReceipt(operation_id="one", status="pending", chat_id="1"),
+    )
+    size = len(op.model_dump_json().encode())
+    target = "telegram_mcp.adapters.outbound_store.MAX_OPERATION_BYTES"
+    try:
+        monkeypatch.setattr(target, size + RECEIPT_RESERVE - 1)
+        with pytest.raises(ToolError, match="OPERATION_STORAGE_FULL"):
+            await store.create_operation(op)
+        assert (await store.journal_health())["entries"] == 0
+        monkeypatch.setattr(target, size + RECEIPT_RESERVE)
+        await store.create_operation(op)
+        initial = await store.journal_health()
+        assert initial["bytes_used"] == size and initial["reserved_bytes"] == RECEIPT_RESERVE
+        with pytest.raises(ToolError, match="OPERATION_STORAGE_FULL"):
+            await store.save_operation(op.model_copy(update={"payload": {"text": "a" * 100}}))
+        assert await store.journal_health() == initial
+        assert isinstance(op.receipt, SendReceipt)
+        op.receipt.status = "sent"
+        op.payload = {}
+        await store.save_operation(op)
+        assert (await store.journal_health())["reserved_bytes"] == 0
+        await store._run(
+            lambda db: db.executescript(
+                "DROP TRIGGER journal_update; DROP TRIGGER journal_insert;"
+                "DROP TRIGGER journal_delete;"
+                "DROP TABLE journal_usage; PRAGMA user_version=1;"
+            )
+        )
+    finally:
+        await store.close()
+    store = OutboundStore(tmp_path / "account.session")
+    try:
+        monkeypatch.setattr(target, 0)
+        assert await store.create_operation(op) == op
+        assert (await store.journal_health())["bytes_used"] == len(op.model_dump_json().encode())
     finally:
         await store.close()

@@ -74,6 +74,17 @@ class OperationJournal:
         operation.updated_at = self.context.clock.utc_now()
         await self.context.store.save_operation(operation)
 
+    async def callback_progress(
+        self, operation: OutboundOperation, answer: CallbackReceipt | None
+    ) -> None:
+        """Commit the dispatch boundary and then the filtered reply before observation."""
+        if answer is None:
+            await self._check_account(operation)
+            operation.dispatched = True
+        else:
+            operation.receipt = answer
+        await self._save(operation)
+
     async def authorize(self, operation: OutboundOperation) -> None:
         capability = self.capability(operation.kind)
         if operation.recipient is not None:
@@ -305,13 +316,15 @@ class OperationJournal:
                         "CONFIRMATION_REQUIRED", "Confirmation policy changed before dispatch."
                     )
                 await self._prepare_for_dispatch(operation, before_dispatch)
-                operation.dispatched = True
+                if operation.kind != "callback":
+                    operation.dispatched = True
                 if isinstance(operation.receipt, (SendReceipt, ActionReceipt)):
                     operation.receipt.error = None
                     operation.receipt.retry_at = None
                 elif isinstance(operation.receipt, CallbackReceipt):
                     operation.receipt.error = None
-                await self._save(operation)
+                if operation.kind != "callback":
+                    await self._save(operation)
                 operation.receipt = await dispatch(operation)
         except ConfirmationPending:
             await self._save(operation)
@@ -339,6 +352,8 @@ class OperationJournal:
     def _failure(
         self, operation: OutboundOperation, error: ToolError, was_dispatched: bool
     ) -> None:
+        if operation.receipt.status == "completed":
+            return
         uncertain = operation.dispatched and error.code in (
             "CONNECTION_ERROR",
             "TELEGRAM_UNAVAILABLE",

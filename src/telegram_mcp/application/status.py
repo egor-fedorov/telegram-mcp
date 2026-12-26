@@ -35,17 +35,32 @@ def policy_status(
     archive_enabled: bool,
     cursor_ttl: int,
     stored: list[dict[str, object]],
+    journal: dict[str, object],
+    *,
+    compact: bool,
 ) -> dict[str, object]:
     cooldowns = _merge_cooldowns(status.get("cooldowns", []), stored)
+    lists = {
+        "allowed_chat_ids": policy.allowed_chat_ids,
+        "allowed_folder_ids": policy.allowed_folder_ids,
+        "allowed_write_chat_ids": writes.allowed_write_chat_ids,
+    }
+    selection: dict[str, object] = {}
+    for key, ids in lists.items():
+        selection[key] = list(ids[:10] if compact else ids)
+        if compact:
+            selection[key + "_count"] = len(ids)
+            selection[key + "_truncated"] = len(ids) > 10
     return {
         **status,
+        **selection,
+        "journal": journal,
         "mode": "read_write" if writes.enabled else "read_only",
         "allow_outbound_inspection": writes.allow_outbound_inspection,
         "allow_drafts": writes.allow_drafts,
         "allow_send_messages": writes.allow_send_messages,
         "allow_send_files": writes.allow_send_files,
         "allow_bot_callbacks": writes.allow_bot_callbacks,
-        "allowed_write_chat_ids": list(writes.allowed_write_chat_ids),
         "allow_all_write_chats": writes.allow_all_write_chats,
         "allow_one_off_sends": writes.allow_one_off_sends,
         "require_send_message_confirmation": writes.require_send_message_confirmation,
@@ -68,7 +83,5 @@ def policy_status(
         "download_ttl_seconds": DOWNLOAD_TTL_SECONDS,
         "download_max_bytes": MAX_DOWNLOAD_BYTES,
         "download_max_files": MAX_DOWNLOAD_FILES,
-        "allowed_chat_ids": list(policy.allowed_chat_ids),
-        "allowed_folder_ids": list(policy.allowed_folder_ids),
         "cursor_ttl_seconds": cursor_ttl,
     }

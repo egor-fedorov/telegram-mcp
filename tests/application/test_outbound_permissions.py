@@ -315,3 +315,70 @@ async def test_list_drafts_uses_opaque_cursors_and_batches_requests(tmp_path, mo
         env.settings.allowed_chat_ids = ["1"]
         with pytest.raises(ToolError, match="CURSOR_MISMATCH"):
             await env.service.list_drafts(limit=1, cursor=first.next_cursor)
+
+
+@pytest.mark.parametrize("stage", ["before", "dispatched", "answered"])
+async def test_callback_interruption_boundaries(tmp_path, monkeypatch, stage):
+    import asyncio
+
+    from telegram_mcp.domain.outbound import CallbackReceipt
+
+    async def interrupt(operation, ref, button_id, revision, progress):
+        if stage != "before":
+            await progress(None)
+        if stage == "answered":
+            await progress(
+                CallbackReceipt(
+                    operation_id=operation.operation_id, status="completed", message="Received"
+                )
+            )
+            saved = await env.store.operation(operation.account_id, "button")
+            assert saved and saved.receipt.status == "completed" and not saved.payload
+        raise asyncio.CancelledError
+
+    async with outbound_fixture(tmp_path) as env:
+        button(env)
+        monkeypatch.setattr(env.telegram, "callback", interrupt)
+        with pytest.raises(asyncio.CancelledError):
+            await env.service.invoke_button("2:7", "opaque", "one", "button", approve)
+    async with outbound_fixture(tmp_path) as restarted:
+        button(restarted)
+        result = await restarted.service.invoke_button("2:7", "opaque", "one", "button", approve)
+        assert (
+            result.status
+            == {"before": "failed", "dispatched": "unknown", "answered": "completed"}[stage]
+        )
+        if stage == "answered":
+            assert result.message == "Received"
+        assert restarted.telegram.callback_calls == 0
+
+
+@pytest.mark.parametrize("code", ["OUTBOUND_INCOMPATIBLE", "OUTBOUND_STORAGE_UNAVAILABLE"])
+async def test_journal_status_independent_of_connectivity(tmp_path, monkeypatch, code):
+    async def broken():
+        raise ToolError(code, str(tmp_path))
+
+    async with outbound_fixture(tmp_path) as env:
+        monkeypatch.setattr(env.store, "journal_health", broken)
+        status = await env.service.get_status()
+        assert status["authorized"] and status["connected"]
+        assert status["journal"] == {
+            "state": "unavailable",
+            "error": code,
+            "cooldowns_fresh": False,
+        }
+
+
+@pytest.mark.parametrize("size", [0, 1000, 10000])
+async def test_status_compact_lists_are_opt_in(tmp_path, monkeypatch, size):
+    ids = list(map(str, range(1, size + 1)))
+    async with outbound_fixture(tmp_path) as env:
+        env.settings.allowed_chat_ids = env.settings.allowed_write_chat_ids = ids
+        env.settings.allowed_folder_ids = list(range(size))
+        monkeypatch.setattr("telegram_mcp.adapters.outbound_store.MAX_OPERATIONS", 0)
+        full = await env.service.get_status()
+        small = await env.service.get_status(compact=True)
+        for key in ("allowed_chat_ids", "allowed_write_chat_ids", "allowed_folder_ids"):
+            assert len(full[key]) == size and small[key] == full[key][:10]
+            assert small[key + "_count"] == size and small[key + "_truncated"] == (size > 10)
+        assert small["journal"]["state"] == "full" and small["journal"]["cooldowns_fresh"]

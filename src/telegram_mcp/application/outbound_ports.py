@@ -18,6 +18,7 @@ from telegram_mcp.domain.outbound import (
     SendRequest,
 )
 
+CallbackProgress = Callable[[CallbackReceipt | None], Awaitable[None]]
 Confirm = Callable[[str], Awaitable[bool]]
 UPLOAD_TIMEOUT_SECONDS = 120
 
@@ -69,7 +70,12 @@ class OutboundPort(Protocol):
     ) -> SendReceipt: ...
     async def callback_message(self, ref: MessageRef) -> Message: ...
     async def callback(
-        self, operation: OutboundOperation, ref: MessageRef, button_id: str, revision: str
+        self,
+        operation: OutboundOperation,
+        ref: MessageRef,
+        button_id: str,
+        revision: str,
+        progress: CallbackProgress,
     ) -> CallbackReceipt: ...
 
 
@@ -90,6 +96,7 @@ class OutboundStorePort(Protocol):
     async def operation(self, account: str, key: str) -> OutboundOperation | None: ...
     async def sent_source(self, account: str, ref: MessageRef) -> str | None: ...
     async def lookup_operation(self, account: str, operation_id: str) -> OutboundOperation: ...
+    async def journal_health(self) -> dict[str, object]: ...
     async def save_operation(self, operation: OutboundOperation) -> None: ...
     async def create_operation(self, operation: OutboundOperation) -> OutboundOperation: ...
     async def operations(

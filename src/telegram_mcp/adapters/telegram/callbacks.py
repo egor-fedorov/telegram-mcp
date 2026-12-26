@@ -9,6 +9,7 @@ from telegram_mcp.adapters.telegram.buttons import button_id as identify_button
 from telegram_mcp.adapters.telegram.chats import ChatGateway
 from telegram_mcp.adapters.telegram.mapping import normalize_message, peer_id
 from telegram_mcp.adapters.telegram.runtime import TelegramRuntime
+from telegram_mcp.application.outbound_ports import CallbackProgress
 from telegram_mcp.domain.auth_notifications import authentication_notice
 from telegram_mcp.domain.models import Message, MessageRef, ToolError
 from telegram_mcp.domain.outbound import CallbackReceipt, OutboundOperation
@@ -41,7 +42,12 @@ class CallbackGateway:
         return (await self.raw(ref))[1]
 
     async def invoke(
-        self, operation: OutboundOperation, ref: MessageRef, button_id: str, revision: str
+        self,
+        operation: OutboundOperation,
+        ref: MessageRef,
+        button_id: str,
+        revision: str,
+        progress: CallbackProgress | None = None,
     ) -> CallbackReceipt:
         client = await self.runtime.ensure()
         self.runtime.require_write_ready(f"callback:{ref.chat_id}")
@@ -63,6 +69,8 @@ class CallbackGateway:
         client.add_event_handler(observe, events.Raw())
         try:
             peer = await self.runtime.call(client.get_input_entity(int(ref.chat_id)))
+            if progress is not None:
+                await progress(None)
             response = await self.runtime.write_call(
                 client(
                     functions.messages.GetBotCallbackAnswerRequest(
@@ -73,11 +81,30 @@ class CallbackGateway:
                 ),
                 scope=f"callback:{ref.chat_id}",
             )
+            answer = self._answer(operation, response, observed.copy())
+            if progress is not None:
+                await progress(answer)
             # This is an observation window, not an automatic retry or a claim of causality.
             await asyncio.sleep(5)
         finally:
             client.remove_event_handler(observe)
+        return answer.model_copy(update={"observed_message_refs": observed})
+
+    @staticmethod
+    def _answer(
+        operation: OutboundOperation, response: Any, observed: list[MessageRef]
+    ) -> CallbackReceipt:
         filtered = authentication_notice(f"{response.message or ''} {response.url or ''}")
+        # Keep the durable reply within the journal's pre-dispatch reservation.
+        if len((response.message or "").encode()) + len((response.url or "").encode()) > 4096:
+            return CallbackReceipt(
+                operation_id=operation.operation_id,
+                status="completed",
+                observed_message_refs=observed,
+                error=ToolError(
+                    "CALLBACK_TOO_LARGE", "Oversized callback content was omitted."
+                ).issue(),
+            )
         return CallbackReceipt(
             operation_id=operation.operation_id,
             status="completed",

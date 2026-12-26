@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from telegram_mcp.adapters.config import Settings
 from telegram_mcp.adapters.outbound_store import OutboundStore
-from telegram_mcp.application.outbound_ports import ActionSnapshot
+from telegram_mcp.application.outbound_ports import ActionSnapshot, CallbackProgress
 from telegram_mcp.application.service import Service
 from telegram_mcp.bootstrap import build_service
 from telegram_mcp.domain.changes import content_revision
@@ -120,14 +120,22 @@ class FakeOutbound:
         return self.button_message
 
     async def callback(
-        self, operation: OutboundOperation, ref: MessageRef, button_id: str, revision: str
+        self,
+        operation: OutboundOperation,
+        ref: MessageRef,
+        button_id: str,
+        revision: str,
+        progress: CallbackProgress,
     ) -> CallbackReceipt:
+        await progress(None)
         self.callback_calls += 1
         if self.callback_error:
             raise self.callback_error
-        return CallbackReceipt(
+        answer = CallbackReceipt(
             operation_id=operation.operation_id, status="completed", message="Done"
         )
+        await progress(answer)
+        return answer
 
 
 @dataclass

@@ -250,21 +250,24 @@ class Service(OutboundService):
             attachment_id, extraction_id, text_offset, text_limit
         )
 
-    async def get_status(self) -> dict[str, object]:
+    async def get_status(self, *, compact: bool = False) -> dict[str, object]:
         status = await self._runtime.status()
         policy = self._policies.current()
         writes = self._write_policy()
         extraction_available = self._extractions.parser.available
         stored: list[dict[str, object]] = []
+        journal: dict[str, object] = {"cooldowns_fresh": False, "state": "unchecked"}
         if (
             self._outbound is not None
             and (writes.enabled or writes.allow_outbound_inspection)
             and status.get("authorized") is True
         ):
             try:
+                journal.update(await self._outbound.store.journal_health())
                 stored = await self._journal.cooldowns()
-            except ToolError:
-                pass
+                journal.update(state="full" if journal["full"] else "ready", cooldowns_fresh=True)
+            except ToolError as exc:
+                journal.update(state="unavailable", error=exc.code)
         return policy_status(
             status,
             policy,
@@ -273,6 +276,8 @@ class Service(OutboundService):
             self._archive.enabled,
             self._limits.cursor_ttl_seconds,
             stored,
+            journal,
+            compact=compact,
         )
 
     async def list_folders(self, query: str | None = None) -> list[Folder]:

@@ -7,7 +7,7 @@ from telegram_mcp.adapters.telegram.drafts import DraftGateway
 from telegram_mcp.adapters.telegram.message_actions import MessageActionGateway
 from telegram_mcp.adapters.telegram.runtime import TelegramRuntime
 from telegram_mcp.adapters.telegram.sending import SendGateway
-from telegram_mcp.application.outbound_ports import ActionSnapshot
+from telegram_mcp.application.outbound_ports import ActionSnapshot, CallbackProgress
 from telegram_mcp.domain.models import Message, MessageRef, ToolError
 from telegram_mcp.domain.outbound import (
     CallbackReceipt,
@@ -65,6 +65,11 @@ class OutboundGateway:
         return await self.callbacks.message(ref)
 
     async def callback(
-        self, operation: OutboundOperation, ref: MessageRef, button_id: str, revision: str
+        self,
+        operation: OutboundOperation,
+        ref: MessageRef,
+        button_id: str,
+        revision: str,
+        progress: CallbackProgress,
     ) -> CallbackReceipt:
-        return await self.callbacks.invoke(operation, ref, button_id, revision)
+        return await self.callbacks.invoke(operation, ref, button_id, revision, progress)
