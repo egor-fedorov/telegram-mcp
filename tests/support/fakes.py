@@ -333,7 +333,9 @@ class FakeBackend:
             raise self.discovery_faults["similar"]
         return self.discovery_similar_batch
 
-    async def resolve_message(self, ref: str | MessageRef) -> MessageRef:
+    async def resolve_message(
+        self, ref: str | MessageRef, *, resolved: dict[str, str | ToolError] | None = None
+    ) -> MessageRef:
         self.backend_calls.append("resolve_message")
         if isinstance(ref, MessageRef):
             return ref

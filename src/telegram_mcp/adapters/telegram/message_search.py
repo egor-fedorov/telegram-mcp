@@ -113,6 +113,8 @@ class MessageSearch:
                     not request.query
                     and (
                         not isinstance(selected_filter, types.InputMessagesFilterEmpty)
+                        or request.sender_id is None
+                        or chat.type in ("private", "bot", "saved")
                         or filters.direction != "all"
                         or filters.include_button_urls
                     )
@@ -212,7 +214,7 @@ class MessageSearch:
         oldest = filters.oldest_first
         if (
             not request.query
-            and (filters.direction != "all" or filters.include_button_urls)
+            and sender is None
             and isinstance(selected_filter, types.InputMessagesFilterEmpty)
         ):
             # Telegram Search rejects an empty unfiltered query. History is still

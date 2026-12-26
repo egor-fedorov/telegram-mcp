@@ -1,6 +1,7 @@
 from datetime import timedelta
 from types import SimpleNamespace
 
+import pytest
 from telethon import types
 
 from telegram_mcp.adapters.telegram.mapping import (
@@ -8,7 +9,7 @@ from telegram_mcp.adapters.telegram.mapping import (
     folder_from_tl,
     normalize_message,
 )
-from telegram_mcp.domain.models import Chat, MessageRef
+from telegram_mcp.domain.models import Chat, MessageRef, ToolError
 from tests.support.fakes import BASE
 
 
@@ -55,6 +56,9 @@ def test_normalization_preserves_source_links_and_reply_peer() -> None:
     private_channel = chat.model_copy(update={"username": None})
     assert normalize_message(raw, private_channel).url == "https://t.me/c/123/10"
     basic_group = Chat(id="-100123", title="Basic", type="group")
+    with pytest.raises(ToolError, match="PAGINATION_INCOMPLETE"):
+        normalize_message(raw, basic_group)
+    raw.peer_id = types.PeerChat(100123)
     assert normalize_message(raw, basic_group).url is None
 
 

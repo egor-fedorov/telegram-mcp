@@ -64,7 +64,9 @@ class MessageGateway:
             return await self._topics.read(chat_id, request, offset=offset, limit=limit)
         return await self._read_history(chat_id, request, offset=offset, limit=limit)
 
-    async def resolve_message(self, ref: str | MessageRef) -> MessageRef:
+    async def resolve_message(
+        self, ref: str | MessageRef, *, resolved: dict[str, str | ToolError] | None = None
+    ) -> MessageRef:
         if isinstance(ref, MessageRef):
             return ref
         if match := re.fullmatch(r"(-?[1-9][0-9]*):([1-9][0-9]*)", ref):
@@ -73,7 +75,7 @@ class MessageGateway:
             return MessageRef(chat_id=match[1], message_id=int(match[2]))
         url = telegram_url(ref)
         comment_id = self._parse_comment_id(url.query)
-        cid, mid = await self._resolve_url_parts(url.path.strip("/").split("/"))
+        cid, mid = await self._resolve_url_parts(url.path.strip("/").split("/"), resolved)
         if comment_id is not None:
             if cid == SERVICE_NOTIFICATIONS_ID:
                 raise ToolError(
@@ -84,7 +86,9 @@ class MessageGateway:
             mid = comment_id
         return MessageRef(chat_id=cid, message_id=mid)
 
-    async def _resolve_url_parts(self, parts: list[str]) -> tuple[str, int]:
+    async def _resolve_url_parts(
+        self, parts: list[str], resolved: dict[str, str | ToolError] | None = None
+    ) -> tuple[str, int]:
         if parts and parts[0] == "s":
             parts = parts[1:]
         if (
@@ -95,8 +99,17 @@ class MessageGateway:
         ):
             return peer_id(types.PeerChannel(int(parts[1]))), int(parts[-1])
         if len(parts) in (2, 3) and all(is_canonical_positive_int(part) for part in parts[1:]):
-            chat = await self.chats.resolve_chat(parts[0])
-            return chat.id, int(parts[-1])
+            key = parts[0].lower()
+            cache = resolved if resolved is not None else {}
+            if key not in cache:
+                try:
+                    cache[key] = (await self.chats.resolve_chat(parts[0])).id
+                except ToolError as exc:
+                    cache[key] = exc
+            result = cache[key]
+            if isinstance(result, ToolError):
+                raise result
+            return result, int(parts[-1])
         raise ToolError("INVALID_REFERENCE", "Unsupported Telegram message link.")
 
     @staticmethod

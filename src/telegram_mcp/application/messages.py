@@ -1,5 +1,6 @@
 """Selected message, context, album and discussion reads with request-local grants."""
 
+import asyncio
 from collections.abc import Sequence
 
 from telegram_mcp.application.access import AccessContext, AccessFactory
@@ -47,15 +48,27 @@ class MessageReader:
         check_limit(len(refs))
         if text_offset < 0 or not 1 <= text_limit <= 100000:
             raise ToolError("INVALID_ARGUMENT", "Invalid text offset or limit (maximum 100000).")
+        try:
+            async with asyncio.timeout(self.limits.page_deadline_seconds):
+                return await self._batch(refs, text_offset, text_limit)
+        except TimeoutError:
+            raise ToolError(
+                "CONNECTION_ERROR", "Batch timed out. Retry with fewer sources."
+            ) from None
+
+    async def _batch(
+        self, refs: Sequence[str | MessageRef | None], text_offset: int, text_limit: int
+    ) -> MessageResult:
         access = await self.access.load(explicit=True)
         messages: dict[int, Message] = {}
         issues: dict[int, Issue] = {}
         groups: dict[str, list[tuple[int, MessageRef]]] = {}
+        resolved_ids: dict[str, str | ToolError] = {}
         for index, ref in enumerate(refs):
             try:
                 if ref is None:
                     raise ToolError("INVALID_REFERENCE", "Invalid chat or message ID.")
-                resolved = await self.messages.resolve_message(ref)
+                resolved = await self.messages.resolve_message(ref, resolved=resolved_ids)
                 groups.setdefault(resolved.chat_id, []).append((index, resolved))
             except ToolError as exc:
                 issues[index] = exc.issue(input_index=index)

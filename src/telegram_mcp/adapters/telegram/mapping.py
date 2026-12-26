@@ -236,7 +236,17 @@ def normalize_web_page(media: Any) -> WebPage | None:
     )
 
 
+def require_source(raw: Any, chat_id: str) -> None:
+    try:
+        if valid_topic_id(raw.id) and peer_id(raw.peer_id) == chat_id:
+            return
+    except (TypeError, ValueError, AttributeError):
+        pass
+    raise ToolError("PAGINATION_INCOMPLETE", "Message identity does not match the selected source.")
+
+
 def normalize_message(raw: Any, chat: Chat, *, entities: dict[int, Any] | None = None) -> Message:
+    require_source(raw, chat.id)
     ref = MessageRef(chat_id=chat.id, message_id=raw.id)
     author = getattr(raw, "sender", None)
     sender_id = getattr(raw, "sender_id", None)
