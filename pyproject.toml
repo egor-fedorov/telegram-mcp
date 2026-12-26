@@ -13,7 +13,7 @@ requires-python = ">=3.12"
 dependencies = [
   "anyio>=4.15.1,<5",
   "httpx2>=2.5,<3",
-  "mcp>=2.2,<3",
+  "mcp>=2.4,<3",
   "opentelemetry-api>=1.45.2",
   "pydantic>=2.14.2,<3",
   "tomlkit>=0.13,<1",
@@ -53,7 +53,7 @@ Changelog = "https://github.com/egor-fedorov/telegram-mcp/blob/main/CHANGELOG.md
 
 [project.optional-dependencies]
 extraction = [
-    "pypdf>=6.21.4,<7",
+    "pypdf>=7.2.0,<8",
     "python-docx>=1.2,<2",
 ]
 

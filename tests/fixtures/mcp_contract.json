@@ -898,13 +898,11 @@
       "properties": {
         "chat_id": {
           "pattern": "^-?[1-9][0-9]{0,19}$",
-          "title": "Chat Id",
           "type": "string"
         },
         "message_id": {
           "exclusiveMinimum": 0,
           "maximum": 2147483647,
-          "title": "Message Id",
           "type": "integer"
         }
       },
@@ -1845,11 +1843,9 @@
       "input": {
         "properties": {
           "batch_id": {
-            "title": "Batch Id",
             "type": "string"
           },
           "name": {
-            "title": "Name",
             "type": "string"
           }
         },
@@ -1857,7 +1853,6 @@
           "name",
           "batch_id"
         ],
-        "title": "ack_watch_changesArguments",
         "type": "object"
       },
       "output": {
@@ -1893,11 +1888,9 @@
       "input": {
         "properties": {
           "chat_ref": {
-            "title": "Chat Ref",
             "type": "string"
           },
           "text": {
-            "title": "Text",
             "type": "string"
           }
         },
@@ -1905,7 +1898,6 @@
           "chat_ref",
           "text"
         ],
-        "title": "create_draftArguments",
         "type": "object"
       },
       "output": {
@@ -1980,8 +1972,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Chat Refs"
+            "default": null
           },
           "date_from": {
             "anyOf": [
@@ -1993,8 +1984,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Date From"
+            "default": null
           },
           "folder_ids": {
             "anyOf": [
@@ -2010,19 +2000,16 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Folder Ids"
+            "default": null
           },
           "name": {
             "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
-            "title": "Name",
             "type": "string"
           }
         },
         "required": [
           "name"
         ],
-        "title": "create_watchArguments",
         "type": "object"
       },
       "output": {
@@ -2091,11 +2078,9 @@
       "input": {
         "properties": {
           "expected_revision": {
-            "title": "Expected Revision",
             "type": "string"
           },
           "idempotency_key": {
-            "title": "Idempotency Key",
             "type": "string"
           },
           "message_ref": {
@@ -2107,8 +2092,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Message Ref"
+            "default": null
           },
           "source_operation_id": {
             "anyOf": [
@@ -2119,15 +2103,13 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Source Operation Id"
+            "default": null
           },
           "visibility": {
             "enum": [
               "for_me",
               "for_everyone"
             ],
-            "title": "Visibility",
             "type": "string"
           }
         },
@@ -2136,7 +2118,6 @@
           "expected_revision",
           "idempotency_key"
         ],
-        "title": "delete_messageArguments",
         "type": "object"
       },
       "output": {
@@ -2212,14 +2193,12 @@
       "input": {
         "properties": {
           "name": {
-            "title": "Name",
             "type": "string"
           }
         },
         "required": [
           "name"
         ],
-        "title": "delete_watchArguments",
         "type": "object"
       },
       "output": {
@@ -2251,19 +2230,16 @@
         "properties": {
           "attachment_id": {
             "minLength": 1,
-            "title": "Attachment Id",
             "type": "string"
           },
           "save": {
             "default": false,
-            "title": "Save",
             "type": "boolean"
           }
         },
         "required": [
           "attachment_id"
         ],
-        "title": "download_attachmentArguments",
         "type": "object"
       },
       "output": {
@@ -2328,11 +2304,9 @@
       "input": {
         "properties": {
           "expected_revision": {
-            "title": "Expected Revision",
             "type": "string"
           },
           "idempotency_key": {
-            "title": "Idempotency Key",
             "type": "string"
           },
           "message_ref": {
@@ -2344,8 +2318,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Message Ref"
+            "default": null
           },
           "source_operation_id": {
             "anyOf": [
@@ -2356,11 +2329,9 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Source Operation Id"
+            "default": null
           },
           "text": {
-            "title": "Text",
             "type": "string"
           }
         },
@@ -2369,7 +2340,6 @@
           "expected_revision",
           "idempotency_key"
         ],
-        "title": "edit_messageArguments",
         "type": "object"
       },
       "output": {
@@ -2453,8 +2423,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Chat Ref"
+            "default": null
           },
           "checkpoint": {
             "anyOf": [
@@ -2465,8 +2434,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Checkpoint"
+            "default": null
           },
           "date_from": {
             "anyOf": [
@@ -2478,8 +2446,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Date From"
+            "default": null
           },
           "date_to": {
             "anyOf": [
@@ -2491,8 +2458,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Date To"
+            "default": null
           },
           "format": {
             "default": "jsonl",
@@ -2500,16 +2466,13 @@
               "jsonl",
               "markdown"
             ],
-            "title": "Format",
             "type": "string"
           },
           "save": {
             "default": false,
-            "title": "Save",
             "type": "boolean"
           }
         },
-        "title": "export_historyArguments",
         "type": "object"
       },
       "output": {
@@ -2598,8 +2561,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Attachment Id"
+            "default": null
           },
           "extraction_id": {
             "anyOf": [
@@ -2611,24 +2573,20 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Extraction Id"
+            "default": null
           },
           "text_limit": {
             "default": 12000,
             "maximum": 24000,
             "minimum": 1,
-            "title": "Text Limit",
             "type": "integer"
           },
           "text_offset": {
             "default": 0,
             "minimum": 0,
-            "title": "Text Offset",
             "type": "integer"
           }
         },
-        "title": "extract_attachment_textArguments",
         "type": "object"
       },
       "output": {
@@ -2736,21 +2694,18 @@
               {
                 "$ref": "#/$defs/MessageRef"
               }
-            ],
-            "title": "Ref"
+            ]
           },
           "scan_limit": {
             "default": 30,
             "maximum": 100,
             "minimum": 1,
-            "title": "Scan Limit",
             "type": "integer"
           }
         },
         "required": [
           "ref"
         ],
-        "title": "get_albumArguments",
         "type": "object"
       },
       "output": {
@@ -2864,8 +2819,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Chat Ref"
+            "default": null
           },
           "checkpoint": {
             "anyOf": [
@@ -2876,14 +2830,12 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Checkpoint"
+            "default": null
           },
           "limit": {
             "default": 30,
             "maximum": 100,
             "minimum": 1,
-            "title": "Limit",
             "type": "integer"
           },
           "output": {
@@ -2893,16 +2845,13 @@
               "jsonl",
               "markdown"
             ],
-            "title": "Output",
             "type": "string"
           },
           "save": {
             "default": false,
-            "title": "Save",
             "type": "boolean"
           }
         },
-        "title": "get_changesArguments",
         "type": "object"
       },
       "output": {
@@ -3011,14 +2960,12 @@
       "input": {
         "properties": {
           "chat_ref": {
-            "title": "Chat Ref",
             "type": "string"
           }
         },
         "required": [
           "chat_ref"
         ],
-        "title": "get_chatArguments",
         "type": "object"
       },
       "output": {
@@ -3059,14 +3006,12 @@
             "default": 10,
             "maximum": 30,
             "minimum": 0,
-            "title": "After",
             "type": "integer"
           },
           "before": {
             "default": 10,
             "maximum": 30,
             "minimum": 0,
-            "title": "Before",
             "type": "integer"
           },
           "ref": {
@@ -3077,21 +3022,18 @@
               {
                 "$ref": "#/$defs/MessageRef"
               }
-            ],
-            "title": "Ref"
+            ]
           },
           "reply_depth": {
             "default": 3,
             "maximum": 10,
             "minimum": 0,
-            "title": "Reply Depth",
             "type": "integer"
           }
         },
         "required": [
           "ref"
         ],
-        "title": "get_contextArguments",
         "type": "object"
       },
       "output": {
@@ -3162,14 +3104,12 @@
       "input": {
         "properties": {
           "chat_ref": {
-            "title": "Chat Ref",
             "type": "string"
           }
         },
         "required": [
           "chat_ref"
         ],
-        "title": "get_draftArguments",
         "type": "object"
       },
       "output": {
@@ -3240,8 +3180,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Chat Id"
+            "default": null
           },
           "chat_ids": {
             "anyOf": [
@@ -3258,8 +3197,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Chat Ids"
+            "default": null
           },
           "chat_ref": {
             "anyOf": [
@@ -3270,8 +3208,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Chat Ref"
+            "default": null
           },
           "cursor": {
             "anyOf": [
@@ -3282,8 +3219,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Cursor"
+            "default": null
           },
           "date_from": {
             "anyOf": [
@@ -3295,8 +3231,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Date From"
+            "default": null
           },
           "date_to": {
             "anyOf": [
@@ -3308,8 +3243,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Date To"
+            "default": null
           },
           "folder_ids": {
             "anyOf": [
@@ -3325,14 +3259,12 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Folder Ids"
+            "default": null
           },
           "limit": {
             "default": 30,
             "maximum": 100,
             "minimum": 1,
-            "title": "Limit",
             "type": "integer"
           },
           "max_messages": {
@@ -3346,8 +3278,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Max Messages"
+            "default": null
           },
           "max_sources": {
             "anyOf": [
@@ -3360,8 +3291,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Max Sources"
+            "default": null
           },
           "order": {
             "default": "newest_first",
@@ -3369,7 +3299,6 @@
               "newest_first",
               "oldest_first"
             ],
-            "title": "Order",
             "type": "string"
           },
           "ordering": {
@@ -3385,8 +3314,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Ordering"
+            "default": null
           },
           "topic_id": {
             "anyOf": [
@@ -3399,11 +3327,9 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Topic Id"
+            "default": null
           }
         },
-        "title": "get_historyArguments",
         "type": "object"
       },
       "output": {
@@ -3507,27 +3433,23 @@
             },
             "maxItems": 100,
             "minItems": 1,
-            "title": "Refs",
             "type": "array"
           },
           "text_limit": {
             "default": 12000,
             "maximum": 100000,
             "minimum": 1,
-            "title": "Text Limit",
             "type": "integer"
           },
           "text_offset": {
             "default": 0,
             "minimum": 0,
-            "title": "Text Offset",
             "type": "integer"
           }
         },
         "required": [
           "refs"
         ],
-        "title": "get_messagesArguments",
         "type": "object"
       },
       "output": {
@@ -3574,7 +3496,6 @@
         "properties": {
           "chat_ref": {
             "minLength": 1,
-            "title": "Chat Ref",
             "type": "string"
           },
           "cursor": {
@@ -3586,14 +3507,12 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Cursor"
+            "default": null
           },
           "limit": {
             "default": 30,
             "maximum": 100,
             "minimum": 1,
-            "title": "Limit",
             "type": "integer"
           },
           "topic_id": {
@@ -3607,14 +3526,12 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Topic Id"
+            "default": null
           }
         },
         "required": [
           "chat_ref"
         ],
-        "title": "get_pinned_messagesArguments",
         "type": "object"
       },
       "output": {
@@ -3714,8 +3631,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Idempotency Key"
+            "default": null
           },
           "operation_id": {
             "anyOf": [
@@ -3726,11 +3642,9 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Operation Id"
+            "default": null
           }
         },
-        "title": "get_send_statusArguments",
         "type": "object"
       },
       "output": {
@@ -3746,14 +3660,12 @@
               {
                 "$ref": "#/$defs/ActionReceipt"
               }
-            ],
-            "title": "Result"
+            ]
           }
         },
         "required": [
           "result"
         ],
-        "title": "get_send_statusOutput",
         "type": "object"
       }
     },
@@ -3769,21 +3681,18 @@
         "properties": {
           "chat_ref": {
             "minLength": 1,
-            "title": "Chat Ref",
             "type": "string"
           },
           "limit": {
             "default": 20,
             "maximum": 100,
             "minimum": 1,
-            "title": "Limit",
             "type": "integer"
           }
         },
         "required": [
           "chat_ref"
         ],
-        "title": "get_similar_channelsArguments",
         "type": "object"
       },
       "output": {
@@ -3830,7 +3739,6 @@
       },
       "input": {
         "properties": {},
-        "title": "get_statusArguments",
         "type": "object"
       },
       "output": {
@@ -4064,14 +3972,12 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Cursor"
+            "default": null
           },
           "limit": {
             "default": 30,
             "maximum": 100,
             "minimum": 1,
-            "title": "Limit",
             "type": "integer"
           },
           "ref": {
@@ -4082,14 +3988,12 @@
               {
                 "$ref": "#/$defs/MessageRef"
               }
-            ],
-            "title": "Ref"
+            ]
           }
         },
         "required": [
           "ref"
         ],
-        "title": "get_threadArguments",
         "type": "object"
       },
       "output": {
@@ -4189,30 +4093,25 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Ack Batch Id"
+            "default": null
           },
           "limit": {
             "default": 30,
             "maximum": 100,
             "minimum": 1,
-            "title": "Limit",
             "type": "integer"
           },
           "name": {
-            "title": "Name",
             "type": "string"
           },
           "save": {
             "default": false,
-            "title": "Save",
             "type": "boolean"
           }
         },
         "required": [
           "name"
         ],
-        "title": "get_watch_changesArguments",
         "type": "object"
       },
       "output": {
@@ -4300,19 +4199,15 @@
       "input": {
         "properties": {
           "button_id": {
-            "title": "Button Id",
             "type": "string"
           },
           "expected_revision": {
-            "title": "Expected Revision",
             "type": "string"
           },
           "idempotency_key": {
-            "title": "Idempotency Key",
             "type": "string"
           },
           "message_ref": {
-            "title": "Message Ref",
             "type": "string"
           }
         },
@@ -4322,7 +4217,6 @@
           "expected_revision",
           "idempotency_key"
         ],
-        "title": "invoke_buttonArguments",
         "type": "object"
       },
       "output": {
@@ -4400,8 +4294,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Chat Type"
+            "default": null
           },
           "cursor": {
             "anyOf": [
@@ -4412,8 +4305,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Cursor"
+            "default": null
           },
           "folder_ids": {
             "anyOf": [
@@ -4429,14 +4321,12 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Folder Ids"
+            "default": null
           },
           "limit": {
             "default": 30,
             "maximum": 100,
             "minimum": 1,
-            "title": "Limit",
             "type": "integer"
           },
           "query": {
@@ -4448,11 +4338,9 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Query"
+            "default": null
           }
         },
-        "title": "list_chatsArguments",
         "type": "object"
       },
       "output": {
@@ -4505,16 +4393,13 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Cursor"
+            "default": null
           },
           "limit": {
             "default": 30,
-            "title": "Limit",
             "type": "integer"
           }
         },
-        "title": "list_draftsArguments",
         "type": "object"
       },
       "output": {
@@ -4561,7 +4446,6 @@
       },
       "input": {
         "properties": {},
-        "title": "list_filesArguments",
         "type": "object"
       },
       "output": {
@@ -4599,11 +4483,9 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Query"
+            "default": null
           }
         },
-        "title": "list_foldersArguments",
         "type": "object"
       },
       "output": {
@@ -4641,8 +4523,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Chat Id"
+            "default": null
           },
           "cursor": {
             "anyOf": [
@@ -4653,8 +4534,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Cursor"
+            "default": null
           },
           "date_from": {
             "anyOf": [
@@ -4666,8 +4546,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Date From"
+            "default": null
           },
           "date_to": {
             "anyOf": [
@@ -4679,8 +4558,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Date To"
+            "default": null
           },
           "kind": {
             "anyOf": [
@@ -4698,12 +4576,10 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Kind"
+            "default": null
           },
           "limit": {
             "default": 30,
-            "title": "Limit",
             "type": "integer"
           },
           "status": {
@@ -4722,11 +4598,9 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Status"
+            "default": null
           }
         },
-        "title": "list_operationsArguments",
         "type": "object"
       },
       "output": {
@@ -4773,7 +4647,6 @@
         "properties": {
           "chat_ref": {
             "minLength": 1,
-            "title": "Chat Ref",
             "type": "string"
           },
           "cursor": {
@@ -4785,14 +4658,12 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Cursor"
+            "default": null
           },
           "limit": {
             "default": 30,
             "maximum": 100,
             "minimum": 1,
-            "title": "Limit",
             "type": "integer"
           },
           "query": {
@@ -4806,14 +4677,12 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Query"
+            "default": null
           }
         },
         "required": [
           "chat_ref"
         ],
-        "title": "list_topicsArguments",
         "type": "object"
       },
       "output": {
@@ -4874,7 +4743,6 @@
       },
       "input": {
         "properties": {},
-        "title": "list_watchesArguments",
         "type": "object"
       },
       "output": {
@@ -4912,8 +4780,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Message Ref"
+            "default": null
           },
           "source_operation_id": {
             "anyOf": [
@@ -4924,11 +4791,9 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Source Operation Id"
+            "default": null
           }
         },
-        "title": "preview_message_actionArguments",
         "type": "object"
       },
       "output": {
@@ -5004,8 +4869,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Attachment Id"
+            "default": null
           },
           "path": {
             "anyOf": [
@@ -5016,11 +4880,9 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Path"
+            "default": null
           }
         },
-        "title": "register_fileArguments",
         "type": "object"
       },
       "output": {
@@ -5074,14 +4936,12 @@
       "input": {
         "properties": {
           "chat_ref": {
-            "title": "Chat Ref",
             "type": "string"
           }
         },
         "required": [
           "chat_ref"
         ],
-        "title": "resolve_recipientArguments",
         "type": "object"
       },
       "output": {
@@ -5169,8 +5029,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Chat Ids"
+            "default": null
           },
           "content_type": {
             "anyOf": [
@@ -5190,8 +5049,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Content Type"
+            "default": null
           },
           "cursor": {
             "anyOf": [
@@ -5202,8 +5060,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Cursor"
+            "default": null
           },
           "date_from": {
             "anyOf": [
@@ -5215,8 +5072,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Date From"
+            "default": null
           },
           "date_to": {
             "anyOf": [
@@ -5228,8 +5084,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Date To"
+            "default": null
           },
           "direction": {
             "default": "all",
@@ -5238,7 +5093,6 @@
               "incoming",
               "outgoing"
             ],
-            "title": "Direction",
             "type": "string"
           },
           "folder_ids": {
@@ -5255,8 +5109,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Folder Ids"
+            "default": null
           },
           "has_link": {
             "anyOf": [
@@ -5267,19 +5120,16 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Has Link"
+            "default": null
           },
           "include_button_urls": {
             "default": false,
-            "title": "Include Button Urls",
             "type": "boolean"
           },
           "limit": {
             "default": 30,
             "maximum": 100,
             "minimum": 1,
-            "title": "Limit",
             "type": "integer"
           },
           "order": {
@@ -5288,7 +5138,6 @@
               "newest_first",
               "oldest_first"
             ],
-            "title": "Order",
             "type": "string"
           },
           "ordering": {
@@ -5297,12 +5146,10 @@
               "page",
               "global"
             ],
-            "title": "Ordering",
             "type": "string"
           },
           "query": {
             "maxLength": 1000,
-            "title": "Query",
             "type": "string"
           },
           "sender_id": {
@@ -5315,14 +5162,12 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Sender Id"
+            "default": null
           }
         },
         "required": [
           "query"
         ],
-        "title": "search_messagesArguments",
         "type": "object"
       },
       "output": {
@@ -5417,20 +5262,17 @@
             "default": 20,
             "maximum": 100,
             "minimum": 1,
-            "title": "Limit",
             "type": "integer"
           },
           "query": {
             "maxLength": 1000,
             "minLength": 1,
-            "title": "Query",
             "type": "string"
           }
         },
         "required": [
           "query"
         ],
-        "title": "search_public_channelsArguments",
         "type": "object"
       },
       "output": {
@@ -5478,19 +5320,15 @@
       "input": {
         "properties": {
           "caption": {
-            "title": "Caption",
             "type": "string"
           },
           "chat_ref": {
-            "title": "Chat Ref",
             "type": "string"
           },
           "file_id": {
-            "title": "File Id",
             "type": "string"
           },
           "idempotency_key": {
-            "title": "Idempotency Key",
             "type": "string"
           },
           "reply_to": {
@@ -5502,8 +5340,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Reply To"
+            "default": null
           }
         },
         "required": [
@@ -5512,7 +5349,6 @@
           "caption",
           "idempotency_key"
         ],
-        "title": "send_fileArguments",
         "type": "object"
       },
       "output": {
@@ -5572,11 +5408,9 @@
       "input": {
         "properties": {
           "chat_ref": {
-            "title": "Chat Ref",
             "type": "string"
           },
           "idempotency_key": {
-            "title": "Idempotency Key",
             "type": "string"
           },
           "reply_to": {
@@ -5588,11 +5422,9 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Reply To"
+            "default": null
           },
           "text": {
-            "title": "Text",
             "type": "string"
           }
         },
@@ -5601,7 +5433,6 @@
           "text",
           "idempotency_key"
         ],
-        "title": "send_messageArguments",
         "type": "object"
       },
       "output": {
@@ -5661,15 +5492,12 @@
       "input": {
         "properties": {
           "chat_ref": {
-            "title": "Chat Ref",
             "type": "string"
           },
           "expected_revision": {
-            "title": "Expected Revision",
             "type": "string"
           },
           "text": {
-            "title": "Text",
             "type": "string"
           }
         },
@@ -5678,7 +5506,6 @@
           "text",
           "expected_revision"
         ],
-        "title": "update_draftArguments",
         "type": "object"
       },
       "output": {
@@ -5740,14 +5567,12 @@
       "input": {
         "properties": {
           "operation_id": {
-            "title": "Operation Id",
             "type": "string"
           }
         },
         "required": [
           "operation_id"
         ],
-        "title": "verify_sent_messageArguments",
         "type": "object"
       },
       "output": {

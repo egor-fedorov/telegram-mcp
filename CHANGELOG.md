@@ -6,6 +6,14 @@ A version entry describes its target artifact. Verify publication on [PyPI](http
 
 ## [Unreleased]
 
+### Maintenance
+
+- Refresh dependencies and CI actions. MCP 2.4 or newer is required for consistent input schemas without redundant field titles.
+
+### Security
+
+- Upgrade the optional PDF parser to pypdf 7.2 or newer for [GHSA-vxwm-8m4v-3m2w](https://github.com/advisories/GHSA-vxwm-8m4v-3m2w). Reinstall the server with the extraction extra if you use it.
+
 ### Fixes
 
 - Permission flags now require TOML booleans and folder IDs require integers. [Check older profiles](docs/configuration.md#check-permission-types-when-upgrading) before restarting.

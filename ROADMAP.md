@@ -12,6 +12,8 @@ need a concrete contract before implementation; no delivery dates are assigned.
 
 ### Maintenance after 0.10.0
 
+Reviewed the dependency updates together. The main and bundle locks are checked separately, and scheduled package tests compare fresh installations with the locked runtime.
+
 Implemented stricter profile selection, exact CLI options, safer local storage and token rotation, and immediate POSIX HTTP restarts. Added regression tests for draft filtering before writes, cleanup after interrupted confirmations, empty file IDs and per-item message reference errors. See the [unreleased changes](CHANGELOG.md#unreleased) and [profile selection rules](docs/configuration.md#select-a-configuration).
 
 Permission flags and folder IDs now require their documented TOML types. See the [upgrade examples](docs/configuration.md#check-permission-types-when-upgrading). [Draft verification](docs/outbound.md#native-drafts) distinguishes rejected writes from uncertain results and preserves the previous snapshot for inspection.
