@@ -190,3 +190,38 @@ def test_windows_job_configures_memory_and_two_process_slots_for_venv_launcher(m
     assert recorded["assigned"] == ("job-handle", "proc-42")
     sandbox.close_windows_job(job)
     assert FakeWin32Api.closed == ["proc-42", "job-handle"]
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux file descriptors")
+@pytest.mark.parametrize("failure", ["create", "add", "restrict", "prctl", None])
+def test_landlock_releases_rule_and_directory_handles(tmp_path, monkeypatch, failure):
+    import os
+    from unittest.mock import Mock
+
+    handles = []
+
+    def call(command, *args):
+        if command.value == sandbox._SYS_LANDLOCK_CREATE_RULESET:
+            if args[2].value:
+                return 6
+            if failure == "create":
+                return -1
+            fd = os.open(tmp_path, os.O_RDONLY)
+            handles.append(fd)
+            return fd
+        if command.value == sandbox._SYS_LANDLOCK_ADD_RULE:
+            return -1 if failure == "add" else 0
+        return -1 if failure == "restrict" else 0
+
+    fake = Mock(syscall=call)
+    fake.prctl.return_value = -1 if failure == "prctl" else 0
+    monkeypatch.setattr(sandbox, "_load_libc", lambda: fake)
+    monkeypatch.setattr(sandbox.ctypes, "get_errno", lambda: errno.EPERM)
+    if failure:
+        with pytest.raises(ToolError, match="EXTRACTION_FAILED"):
+            sandbox.apply_worker_sandbox(allowed_read_dirs=(tmp_path,))
+    else:
+        assert sandbox.apply_worker_sandbox(allowed_read_dirs=(tmp_path,))
+    for handle in handles:
+        with pytest.raises(OSError):
+            os.fstat(handle)

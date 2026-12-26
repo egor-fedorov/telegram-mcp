@@ -22,6 +22,13 @@ async def test_real_worker_parses_selected_bytes(kind: str) -> None:
     try:
         result = await parser.extract(data)
         assert result.format == kind and result.text
+        assert parser.last_isolation is not None
+        assert parser.last_isolation["windows_job"] is (sys.platform == "win32")
+        assert isinstance(parser.last_isolation["landlock"], bool)
+        if sys.platform in ("linux", "win32"):
+            assert parser.last_isolation["memory_limit_bytes"]
+        else:
+            assert parser.last_isolation["memory_limit_bytes"] is None
         assert not parser._processes
     finally:
         await parser.close()
@@ -341,3 +348,30 @@ worker.main()
             assert not escape.exists()
         finally:
             await parser.close()
+
+
+async def test_worker_validation_runs_off_loop(tmp_path, monkeypatch):
+    import threading
+
+    parser = worker.DocumentParser()
+    entered = threading.Event()
+    release = threading.Event()
+    decode = parser._decode
+
+    def held(payload):
+        entered.set()
+        if not release.wait(10):
+            raise AssertionError("Blocked the event loop")
+        return decode(payload)
+
+    monkeypatch.setattr(parser, "_decode", held)
+    task = asyncio.create_task(parser.extract(docx_bytes()))
+    try:
+        assert await asyncio.to_thread(entered.wait, 20)
+        assert not task.done()
+        release.set()
+        assert (await task).text
+    finally:
+        release.set()
+        await asyncio.gather(task, return_exceptions=True)
+        await parser.close()

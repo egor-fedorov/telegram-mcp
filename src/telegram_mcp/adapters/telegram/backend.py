@@ -137,8 +137,10 @@ class TelegramBackend:
     async def get_topic(self, chat_id: str, topic_id: int) -> ForumTopic:
         return await self.forum_gateway.get_topic(chat_id, topic_id)
 
-    async def resolve_message(self, ref: str | MessageRef) -> MessageRef:
-        return await self.message_gateway.resolve_message(ref)
+    async def resolve_message(
+        self, ref: str | MessageRef, *, resolved: dict[str, str | ToolError] | None = None
+    ) -> MessageRef:
+        return await self.message_gateway.resolve_message(ref, resolved=resolved)
 
     async def message(self, ref: MessageRef) -> Message | None:
         return await self.message_gateway.message(ref)

@@ -42,8 +42,8 @@ def _runtime_read_dirs() -> tuple[Path, ...]:
     return tuple(dirs)
 
 
-def apply_sandbox() -> None:
-    apply_worker_sandbox(allowed_read_dirs=_runtime_read_dirs())
+def apply_sandbox() -> bool:
+    return apply_worker_sandbox(allowed_read_dirs=_runtime_read_dirs())
 
 
 def main() -> None:
@@ -65,8 +65,15 @@ def _parse_input() -> bytes:
         data = sys.stdin.buffer.read(MAX_ATTACHMENT_BYTES + 1)
         if len(data) > MAX_ATTACHMENT_BYTES:
             raise ToolError("ATTACHMENT_TOO_LARGE", "Attachments are limited to 20 MiB.")
-        apply_sandbox()
-        result = extract_document(data).model_dump_json().encode("utf-8")
+        memory = None
+        if sys.platform == "linux":
+            import resource
+
+            memory = resource.getrlimit(resource.RLIMIT_AS)[0]
+        landlock = apply_sandbox()
+        report = json.dumps({"landlock": bool(landlock), "memory_limit_bytes": memory}).encode()
+        document = extract_document(data).model_dump_json().encode("utf-8")
+        result = b'{"worker":' + report + b',"document":' + document + b"}"
         if len(result) > MAX_RESULT_BYTES:
             raise ToolError("EXTRACTION_LIMIT_EXCEEDED", "The extracted result exceeds 8 MiB.")
     except ImportError:

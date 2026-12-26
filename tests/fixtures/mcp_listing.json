@@ -11,11 +11,11 @@
     },
     {
       "name": "get_watch_changes",
-      "description": "Poll a named subscription without managing per-chat tokens.\n\nA non-null batch_id must be acknowledged after processing, even when complete.\nPass the processed batch as ack_batch_id to acknowledge and poll in one call,\nor use ack_watch_changes. Retrying that acknowledgement cannot confirm a newer batch.\nUntil then the same saved batch is replayed, including after restart; limit\napplies only to new batches. Empty progress needs no acknowledgement.\nsave=true (requires archive_directory) writes each batch to a permanent JSONL copy\nbefore it can be acknowledged and returns saved_file; retries reuse that copy.\nContinue incomplete passes by name; source order is fair, not globally sorted.\nCheck issues/omissions and retry delays. Only the last 100 known message IDs\nper source are checked for revisions; this is not a historical event log."
+      "description": "Poll a named subscription without managing per-chat tokens.\n\nAcknowledging consumes a batch for all clients. Check returned_count against your\nbudget before processing every change and omission. Stop on failure or oversize.\nWith save=true verify saved_file. If complete or out of budget use ack_watch_changes\nand stop. Only pass ack_batch_id to continue an incomplete pass with budget left.\nWith save=false deliver first and wait for explicit acknowledgement instructions.\nUntil then the same saved batch is replayed, including after restart; limit\napplies only to new batches. Empty progress needs no acknowledgement.\nsave=true (requires archive_directory) writes each batch to a permanent JSONL copy\nbefore it can be acknowledged and returns saved_file; retries reuse that copy.\nContinue incomplete passes by name; source order is fair, not globally sorted.\nCheck issues/omissions and retry delays. Only the last 100 known message IDs\nper source are checked for revisions; this is not a historical event log."
     },
     {
       "name": "ack_watch_changes",
-      "description": "Confirm a processed batch and atomically advance its subscription positions.\n\nOnly acknowledge after processing its messages and omissions. A duplicate\nacknowledgement is safe; an old ID cannot acknowledge a newer pending batch."
+      "description": "Confirm a processed batch and atomically advance its subscription positions.\n\nThis consumes the batch for all clients without polling. Process all items first.\nRepeating the same ID is safe. An old ID cannot acknowledge a newer batch."
     },
     {
       "name": "delete_watch",
@@ -39,7 +39,7 @@
     },
     {
       "name": "get_status",
-      "description": "Check running build identity, fresh Telegram authorization and configured capabilities.\n\nauthorized is true if confirmed, false if missing/revoked, or null if the check failed.\nerror explains a failure; connected is reported independently."
+      "description": "Check running build identity, fresh Telegram authorization and configured capabilities.\n\nauthorized is true if confirmed, false if missing/revoked, or null if the check failed.\nConnection and journal health are independent. compact caps each allowlist at ten\nIDs and includes total counts and truncation flags. Check journal.cooldowns_fresh."
     },
     {
       "name": "search_public_channels",

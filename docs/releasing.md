@@ -116,7 +116,7 @@ Telegram login or user account content is part of the release pipeline.
 
 The Registry identity is `io.github.egor-fedorov/telegram-mcp`. The reviewed
 [server.json](../server.json) describes a version-pinned PyPI installation, equivalent
-to `uvx --python 3.12 telegram-context-mcp@0.6.1 serve` for the example release.
+to `uvx --python '>=3.12,<3.16' telegram-context-mcp@0.6.1 serve` for the example release.
 `telegram-context-mcp` and `telegram-mcp` invoke the same CLI. Clients still need uv
 and explicit local `login` and `configure`; the manifest contains no credentials,
 session paths or machine-specific HTTP URL. Shared-session clients should follow

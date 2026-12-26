@@ -13,6 +13,12 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from telegram_mcp.adapters.journal_quota import (
+    RECEIPT_RESERVE,
+    check_capacity,
+    migrate_quota,
+    usage,
+)
 from telegram_mcp.adapters.local_uploads import read_allowed_file
 from telegram_mcp.adapters.outbound_queries import index_values, prepare_indexes, query_operations
 from telegram_mcp.adapters.state_database import open_private_database
@@ -24,7 +30,8 @@ MAX_FILE = 20 * 1024 * 1024
 MAX_LIBRARY = 100 * 1024 * 1024
 MAX_FILES = 32
 MAX_OPERATIONS = 100_000
-OUTBOUND_SCHEMA_VERSION = 1
+MAX_OPERATION_BYTES = 128 * 1024 * 1024
+OUTBOUND_SCHEMA_VERSION = 2
 PRUNE_BATCH_SIZE = 256
 
 
@@ -57,10 +64,12 @@ class OutboundStore:
         try:
             db.execute("PRAGMA secure_delete = ON")
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version not in (0, OUTBOUND_SCHEMA_VERSION):
+            if version not in (0, 1, OUTBOUND_SCHEMA_VERSION):
                 raise ToolError("OUTBOUND_INCOMPATIBLE", "Unknown outbound storage version.")
             if version == 0:
                 self._initialize_schema(db)
+            if version < 2:
+                migrate_quota(db)
         except BaseException:
             db.close()
             raise
@@ -89,7 +98,7 @@ class OutboundStore:
         if db.execute("PRAGMA auto_vacuum").fetchone()[0] != 1:
             db.execute("PRAGMA auto_vacuum = FULL")
             db.execute("VACUUM")
-        db.execute(f"PRAGMA user_version = {OUTBOUND_SCHEMA_VERSION}")
+        db.execute("PRAGMA user_version = 1")
 
     def _ensure_connection(self) -> sqlite3.Connection:
         if self._connection is None:
@@ -265,14 +274,6 @@ class OutboundStore:
             ).fetchone()
             if row:
                 return OutboundOperation.model_validate_json(row[0])
-            count, size = db.execute(
-                "SELECT COUNT(*), COALESCE(SUM(length(value)), 0) FROM operations"
-            ).fetchone()
-            if count >= MAX_OPERATIONS or size >= 128 * 1024 * 1024:
-                raise ToolError(
-                    "OPERATION_STORAGE_FULL",
-                    "Journal capacity reached; existing operations remain recoverable.",
-                )
             db.execute(
                 "INSERT INTO operations (id, account, key, value, chat_id, kind, status, "
                 "created_at, dispatched) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -284,13 +285,35 @@ class OutboundStore:
                     *index_values(operation),
                 ),
             )
+            check_capacity(db, MAX_OPERATION_BYTES, MAX_OPERATIONS)
             return operation
 
         return await self._run(write)
 
+    async def journal_health(self) -> dict[str, object]:
+        def read(db: sqlite3.Connection) -> dict[str, object]:
+            entries, used, reserved = usage(db)
+            total = used + reserved
+            full = entries >= MAX_OPERATIONS or total + RECEIPT_RESERVE >= MAX_OPERATION_BYTES
+            return dict(
+                entries=entries,
+                max_entries=MAX_OPERATIONS,
+                bytes_used=used,
+                reserved_bytes=reserved,
+                max_bytes=MAX_OPERATION_BYTES,
+                full=full,
+                warning=full
+                or entries >= MAX_OPERATIONS * 0.9
+                or total >= MAX_OPERATION_BYTES * 0.9,
+            )
+
+        return await self._run(read)
+
     async def save_operation(self, operation: OutboundOperation) -> None:
-        await self._run(
-            lambda db: db.execute(
+        def write(db: sqlite3.Connection) -> None:
+            db.execute("BEGIN IMMEDIATE")
+            _, size, reserved = usage(db)
+            db.execute(
                 "UPDATE operations SET value=?, chat_id=?, kind=?, status=?, created_at=?, "
                 "dispatched=? WHERE id=? AND account=?",
                 (
@@ -300,7 +323,9 @@ class OutboundStore:
                     operation.account_id,
                 ),
             )
-        )
+            check_capacity(db, MAX_OPERATION_BYTES, MAX_OPERATIONS, size + reserved)
+
+        await self._run(write)
 
     async def operations(
         self,

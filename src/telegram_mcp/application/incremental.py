@@ -202,6 +202,7 @@ class IncrementalContext:
         part: ExportPart | None,
         exclude: set[str],
         archive_source: ArchiveSource | None,
+        finished_export: str | None = None,
     ) -> None:
         """Publish an export part, its permanent copy and the checkpoint as one unit.
 
@@ -224,6 +225,10 @@ class IncrementalContext:
                     )
             if receipt is not None:
                 await run_store(lambda: self.checkpoints.confirm(receipt.token))
+            elif finished_export is not None:
+                await run_store(
+                    lambda: self.checkpoints.finish_export(finished_export, prepared.binding)
+                )
         except BaseException:
             if receipt is not None:
                 await run_store(lambda: self.checkpoints.discard(receipt.token))

@@ -5,7 +5,6 @@ from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, suppress
 from typing import Any
 
-import anyio
 import httpx2
 from mcp.client import Client
 from mcp.client.session import ElicitationFnT
@@ -14,7 +13,6 @@ from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 from mcp.shared.exceptions import MCPError
 from mcp_types import (
-    CONNECTION_CLOSED,
     INTERNAL_ERROR,
     INVALID_REQUEST,
     CallToolRequestParams,
@@ -29,6 +27,12 @@ from mcp_types import (
     TextContent,
 )
 
+from telegram_mcp.adapters.bridge_errors import (
+    BridgeTransport,
+    _classify_transport_error,
+    _is_session_lost,
+    unavailable,
+)
 from telegram_mcp.adapters.bridge_status import status_result, status_tool
 from telegram_mcp.adapters.config import Settings
 from telegram_mcp.adapters.http_token import load_token
@@ -58,90 +62,6 @@ _ELICIT_TOOLS = frozenset(
         "delete_message",
     }
 )
-
-
-def unavailable() -> ToolError:
-    return ToolError(
-        "SHARED_SERVER_UNAVAILABLE",
-        "Cannot connect to the shared Telegram server. Start 'serve --transport http' "
-        "and use the same http_port and http_token_path for connect. If it is already running, "
-        "check that both commands use the same token file.",
-    )
-
-
-def timed_out() -> ToolError:
-    return ToolError(
-        "SHARED_SERVER_TIMEOUT",
-        "The shared Telegram server did not respond in time. Retry or check the running server.",
-    )
-
-
-def server_busy() -> ToolError:
-    return ToolError(
-        "SERVER_BUSY",
-        "The shared Telegram server is overloaded. Retry shortly.",
-        5,
-    )
-
-
-def _classify_group(
-    group: BaseExceptionGroup[BaseException], *, include_mcp_errors: bool
-) -> ToolError | None:
-    items: list[ToolError] = []
-    for sub in group.exceptions:
-        classified = _classify_transport_error(sub, include_mcp_errors=include_mcp_errors)
-        if classified is None:
-            return None
-        items.append(classified)
-    if not items:
-        return None
-    for code in ("HTTP_TOKEN_ERROR", "SHARED_SERVER_TIMEOUT", "SERVER_BUSY"):
-        for item in items:
-            if item.code == code:
-                return item
-    return items[0]
-
-
-def _is_lost_mcp_session(exc: MCPError) -> bool:
-    code = exc.error.code
-    message = exc.error.message or ""
-    if code == CONNECTION_CLOSED:
-        return True
-    if code == INVALID_REQUEST and "session" in message.lower():
-        return True
-    return code == INTERNAL_ERROR and message == "Server returned an error response"
-
-
-def _classify_transport_error(
-    exc: BaseException, *, include_mcp_errors: bool = False
-) -> ToolError | None:
-    if isinstance(exc, ToolError):
-        return exc
-    if isinstance(exc, BaseExceptionGroup):
-        return _classify_group(exc, include_mcp_errors=include_mcp_errors)
-    if isinstance(exc, (TimeoutError, httpx2.TimeoutException)):
-        return timed_out()
-    if isinstance(exc, httpx2.HTTPStatusError) and exc.response.status_code == 503:
-        return server_busy()
-    if isinstance(
-        exc,
-        (
-            httpx2.HTTPError,
-            OSError,
-            anyio.BrokenResourceError,
-            anyio.ClosedResourceError,
-            anyio.EndOfStream,
-        ),
-    ):
-        return unavailable()
-    if isinstance(exc, MCPError) and (include_mcp_errors or _is_lost_mcp_session(exc)):
-        return unavailable()
-    return None
-
-
-def _is_session_lost(exc: BaseException) -> bool:
-    classified = _classify_transport_error(exc)
-    return classified is not None and classified.code == "SHARED_SERVER_UNAVAILABLE"
 
 
 def _bridge_mcp_error(exc: Exception) -> MCPError:
@@ -497,7 +417,7 @@ class _BridgeHandlers:
         try:
             return await self._clients.request(call)
         except MCPError as exc:
-            if _is_lost_mcp_session(exc):
+            if _classify_transport_error(exc) is not None:
                 raise _bridge_mcp_error(exc) from None
             raise
         except Exception as exc:
@@ -528,7 +448,7 @@ class _BridgeHandlers:
                 return status_result(result, self._connect_info, self._clients.upstream_version)
             return result
         except MCPError as exc:
-            if _is_lost_mcp_session(exc):
+            if _classify_transport_error(exc) is not None:
                 return _bridge_tool_error(exc)
             raise
         except Exception as exc:
@@ -605,6 +525,7 @@ async def shared_client(
             headers={"Authorization": f"Bearer {token}"},
             timeout=httpx2.Timeout(30, read=300),
             trust_env=False,
+            transport=BridgeTransport(trust_env=False),
         ) as http:
             async with Client(
                 streamable_http_client(endpoint(settings), http_client=http),

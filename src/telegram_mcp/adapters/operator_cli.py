@@ -44,7 +44,11 @@ def _watches(settings: Settings, args: argparse.Namespace) -> dict:
         with closing(WatchStore(path)) as store:
             if args.action == "list":
                 states = store.list(binding) if store.path.exists() else []
-                return {"watches": [watch_info(s).model_dump(mode="json") for s in states]}
+                return {"watches": [s.model_dump(mode="json") for s in states]}
+            if args.action == "prune-inactive":
+                if args.apply and _binding(path) != binding:
+                    raise ToolError("ACCOUNT_CHANGED", "The login changed. Preview again.")
+                return store.inactive(binding, apply=args.apply)
             state = store.get(args.name, binding) if store.path.exists() else None
             if state is None:
                 raise ToolError("WATCH_NOT_FOUND", "No watch with that name for this session.")

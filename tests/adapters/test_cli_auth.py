@@ -31,7 +31,7 @@ async def test_authentication_releases_session_and_restores_umask(
     session = tmp_path / "login.session"
     session.touch()
     settings = settings_for(session)
-    client = Mock(start=AsyncMock(), get_me=AsyncMock(), disconnect=AsyncMock())
+    client = Mock(connect=AsyncMock(), get_me=AsyncMock(), disconnect=AsyncMock())
     client.get_me.return_value = SimpleNamespace(bot=failure == "bot")
     original_mask = os.umask(0o077)
     os.umask(original_mask)
@@ -40,13 +40,13 @@ async def test_authentication_releases_session_and_restores_umask(
     async def start(**kwargs: object) -> None:
         with pytest.raises(ToolError, match="SESSION_IN_USE"):
             probe.acquire()
-        assert set(kwargs) == {"phone", "code_callback", "password"}
+        assert not kwargs
         if failure == "start":
             raise ConnectionError("synthetic failure")
         if failure == "cancel":
             raise asyncio.CancelledError()
 
-    client.start.side_effect = start
+    client.connect.side_effect = start
     constructor = Mock(return_value=client)
     if failure == "constructor":
         constructor.side_effect = OSError("synthetic failure")
@@ -65,7 +65,7 @@ async def test_authentication_releases_session_and_restores_umask(
             assert stat.S_IMODE(session.stat().st_mode) == 0o600
     else:
         expected = {
-            "start": ConnectionError,
+            "start": ToolError,
             "bot": ToolError,
             "cancel": asyncio.CancelledError,
             "constructor": OSError,
@@ -207,3 +207,56 @@ async def test_authentication_rejects_symlink_session_before_opening_client(
             client_factory=factory,
         )
     factory.assert_not_called()
+
+
+@pytest.mark.parametrize("stage", ["password", "timeout", "flood", "invalid", "cancel", "fail"])
+async def test_phone_login_shares_qr_limits_and_error_mapping(stage):
+    from telethon import errors
+
+    from telegram_mcp.adapters.telegram.auth import _authorize
+
+    client = qr_client([])
+    client.send_code_request = AsyncMock()
+    password = Mock(return_value="local")
+    if stage == "password":
+        client.sign_in.side_effect = [
+            errors.SessionPasswordNeededError(None),
+            SimpleNamespace(bot=False),
+        ]
+    elif stage == "timeout":
+
+        async def stall(number):
+            await asyncio.Event().wait()
+
+        client.send_code_request.side_effect = stall
+    elif stage == "flood":
+        client.send_code_request.side_effect = errors.FloodWaitError(None, capture=88)
+    elif stage == "invalid":
+        client.sign_in.side_effect = errors.PhoneCodeInvalidError(None)
+    elif stage == "cancel":
+        client.sign_in.side_effect = asyncio.CancelledError
+    else:
+        client.sign_in.side_effect = RuntimeError(TOKEN)
+    operation = _authorize(client, lambda: "local", lambda: "synthetic", password, None, 0.2)
+    if stage == "password":
+        assert not (await operation).bot
+        password.assert_called_once()
+    elif stage == "cancel":
+        with pytest.raises(asyncio.CancelledError):
+            await operation
+    else:
+        with pytest.raises(ToolError) as error:
+            await operation
+        assert TOKEN not in str(error.value)
+        assert (
+            error.value.code
+            == dict(
+                timeout="CONNECTION_ERROR",
+                flood="RATE_LIMITED",
+                invalid="AUTH_INVALID",
+                fail="LOGIN_FAILED",
+            )[stage]
+        )
+        if stage == "flood":
+            assert error.value.retry_after == 88
+    client.disconnect.assert_awaited_once()

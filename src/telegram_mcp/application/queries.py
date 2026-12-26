@@ -1,5 +1,6 @@
 """Distinct history, search, pin and discussion scenarios sharing a message pager."""
 
+import asyncio
 from datetime import datetime
 from typing import Literal
 
@@ -37,7 +38,13 @@ class QueryService:
 
     async def execute(self, spec: QuerySpec, limit: int, cursor: str | None) -> Page:
         check_limit(limit)
-        state, fingerprint = await self.preparation.prepare(spec, cursor)
+        try:
+            async with asyncio.timeout(self.pager.limits.page_deadline_seconds):
+                state, fingerprint = await self.preparation.prepare(spec, cursor)
+        except TimeoutError:
+            raise ToolError(
+                "CONNECTION_ERROR", "Source verification timed out. Retry with the same cursor."
+            ) from None
         if isinstance(state, GlobalQueryState):
             if not isinstance(spec.read, SearchRead):
                 raise ToolError("INVALID_CURSOR", "Wrong cursor type.")

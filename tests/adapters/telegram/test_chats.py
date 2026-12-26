@@ -204,3 +204,42 @@ async def test_resolve_chat_blocks_service_notifications_and_malformed_refs_befo
     with pytest.raises(ToolError, match=code):
         await backend.resolve_chat(ref, refresh=True)
     client.get_entity.assert_not_awaited()
+
+
+@pytest.mark.parametrize("kind", ["private", "bot", "group", "channel"])
+async def test_details_use_selected_peer_kind_and_explicit_discussion(kind):
+    settings = Settings()
+    full = SimpleNamespace(about="Selected", linked_chat_id=123)
+    client = AsyncMock(return_value=SimpleNamespace(full_user=full, full_chat=full))
+    client.is_connected = lambda: True
+    client.get_input_entity.return_value = (
+        types.InputPeerChannel(4, 5) if kind == "channel" else types.InputPeerUser(4, 5)
+    )
+    backend = TelegramBackend(settings, runtime=TelegramRuntime(settings, client=client))
+    chat = Chat(
+        id="-1000000000004" if kind == "channel" else "-4" if kind == "group" else "4",
+        title="Test",
+        type=kind,
+    )
+    details = await backend.chat_details(chat)
+    assert details["description"] == "Selected" and details["server_can_send"] is False
+    if kind == "channel":
+        assert await backend.discussion_chat(chat) == "-1000000000123"
+        full.linked_chat_id = None
+        with pytest.raises(ToolError, match="THREAD_UNAVAILABLE"):
+            await backend.discussion_chat(chat)
+    elif kind == "group":
+        assert await backend.discussion_chat(chat) == chat.id
+    else:
+        with pytest.raises(ToolError, match="THREAD_UNAVAILABLE"):
+            await backend.discussion_chat(chat)
+
+
+async def test_public_metadata_rejects_different_channel_id():
+    settings = Settings()
+    client = AsyncMock()
+    client.is_connected = lambda: True
+    client.get_entity.return_value = channel(broadcast=True, username="selected")
+    backend = TelegramBackend(settings, runtime=TelegramRuntime(settings, client=client))
+    with pytest.raises(ToolError, match="ACCESS_DENIED"):
+        await backend.public_channel("-1000000000999")

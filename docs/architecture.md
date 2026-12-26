@@ -218,6 +218,12 @@ folder definitions without a dialog scan. Watch-name completion uses
 reads names only from an existing store. `connect` forwards prompts and completion when
 the shared server advertises them.
 
+## Persistence and transport boundaries
+
+`ChatState` holds a position in an immutable catalog snapshot. The cursor store charges each shared snapshot once. Each read reauthorizes the selection and decodes only the requested rows. A watch stores its summary transactionally with its pending payload. Completion uses a time-bounded local name query and verifies the binding after the read.
+
+`OperationJournal` owns dispatch transitions. The callback gateway reports the dispatch boundary and filtered answer separately. SQLite triggers in `journal_quota` maintain byte and pending counters in the transaction changing the receipt. Final export publication retires only its own input checkpoint. `bridge_errors` translates HTTP overload and rejected tokens before the SDK discards response headers. A transport failure never replays a write.
+
 ## Invariants and validation
 
 - Access and topic checks precede saved-buffer output; failed checks leave the original

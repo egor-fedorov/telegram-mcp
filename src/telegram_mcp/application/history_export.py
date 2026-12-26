@@ -84,6 +84,7 @@ class HistoryExportService:
                 result,
                 prepared,
                 receipt=receipt,
+                finished_export=checkpoint if result.complete else None,
                 part=part,
                 exclude={"export"},
                 archive_source=archive_source(state, prepared.chat, format)

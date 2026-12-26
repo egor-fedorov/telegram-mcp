@@ -181,7 +181,7 @@ def create_server(
         context: CompletionContext | None,
     ):
         # Local watch names only: no Telegram request, authorization refresh or batch read.
-        return server.prompts.complete(ref, argument.name, argument.value)
+        return await server.prompts.complete(ref, argument.name, argument.value)
 
     for register in (
         watches.register,

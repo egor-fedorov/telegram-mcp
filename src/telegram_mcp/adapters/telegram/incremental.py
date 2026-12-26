@@ -120,7 +120,9 @@ class IncrementalGateway:
         result: dict[int, Observation | None] = dict.fromkeys(message_ids)
         rows = await self.runtime.call(client.get_messages(int(chat_id), ids=list(result)))
         for raw in rows:
-            if raw and not isinstance(raw, types.MessageEmpty) and raw.id in result:
+            if raw and not isinstance(raw, types.MessageEmpty):
+                if raw.id not in result:
+                    raise ToolError("PAGINATION_INCOMPLETE", "Unexpected observed message ID.")
                 result[raw.id] = observation(raw, chat)
         return result
 

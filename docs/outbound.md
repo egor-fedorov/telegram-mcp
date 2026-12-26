@@ -224,8 +224,7 @@ Deleting it loses deduplication protection. Terminal message bodies are cleared 
 when a confirmation is interrupted before dispatch. Keys, digests, random IDs and
 receipts remain. For bodies retained by older versions, preview
 `operations prune-payloads` under [local maintenance](#local-maintenance).
-The journal refuses new operations at
-100,000 records or 128 MiB of operation JSON; it does not evict old keys. Telegram's
+The journal counts UTF-8 bytes transactionally, including a 32 KiB reservation per pending operation for a bounded receipt. At 100,000 records or 128 MiB it refuses new operations and retains existing keys. `get_status.journal` reports `ready`, `full`, `unavailable` or `unchecked`, aggregate usage, reservation and a warning at 90%. When `cooldowns_fresh=false`, an empty cooldown list cannot establish that no persisted wait applies. Check the local error code separately from `authorized`. Telegram's
 [random-ID contract](https://core.telegram.org/api/updates#updatemessageid-updates) supplies
 remote deduplication; network uncertainty is reported instead of guessed from message text.
 
@@ -274,7 +273,7 @@ the RPC. Telegram callbacks have no idempotency primitive: a timeout is `unknown
 the same key will never invoke it again. `get_send_status` also accepts callback operation
 IDs. A successful callback returns its text/alert/URL and at most 20 same-peer message
 references observed during five seconds. `observation_complete=false` is always explicit;
-those references are not proof of causality or a complete response thread.
+those references are not proof of causality or a complete response thread. The filtered reply is saved before observation starts, so an interrupted observation can return a completed receipt with fewer references. Callback content exceeding 4096 UTF-8 bytes is omitted with `CALLBACK_TOO_LARGE`.
 
 ## Local maintenance
 

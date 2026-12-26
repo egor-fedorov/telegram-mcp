@@ -354,7 +354,39 @@ async def test_sender_search_keeps_native_filter_empty_and_checks_links_locally(
     )
     result = await backend.read(CHAT.id, SearchRead("Post", ReadFilters(has_link=True), "42"))
     assert isinstance(last_request(client).filter, types.InputMessagesFilterEmpty)
+    assert last_request(client).from_id is None
     assert [message.message_ref.message_id for message in result.messages] == [19]
+
+
+@pytest.mark.parametrize("oldest", [False, True])
+async def test_channel_sender_link_search_uses_local_predicates_after_anchor(oldest):
+    backend, client = adapter(page([row(10)]))
+    request = SearchRead(
+        "",
+        ReadFilters(
+            has_link=True,
+            date_from=BASE,
+            date_to=BASE + timedelta(seconds=20),
+            oldest_first=oldest,
+        ),
+        sender_id=CHAT.id,
+    )
+    anchor = await backend.read(CHAT.id, request)
+    assert isinstance(last_request(client), functions.messages.GetHistoryRequest)
+    assert isinstance(anchor.next_offset, SearchAnchor)
+    start = 11 if oldest else 7
+    link = types.MessageEntityUrl(0, 4)
+    client.return_value = page(
+        [
+            row(start + 2, from_id=types.PeerChannel(123), entities=[link]),
+            row(start + 1, from_id=types.PeerUser(42), entities=[link]),
+            row(start, from_id=types.PeerChannel(123)),
+        ],
+        full=True,
+    )
+    batch = await backend.read(CHAT.id, request, offset=anchor.next_offset)
+    assert isinstance(last_request(client), functions.messages.GetHistoryRequest)
+    assert [m.message_ref.message_id for m in batch.messages] == [start + 2]
 
 
 async def test_global_preserves_available_rows_when_peer_cannot_be_continued() -> None:
@@ -404,3 +436,66 @@ async def test_search_respects_both_orders_across_raw_pages(oldest: bool) -> Non
     )
     assert second.exhausted is oldest
     assert client.await_count == 2
+
+
+@pytest.mark.parametrize("kind", ["private", "bot", "saved", "group", "channel"])
+@pytest.mark.parametrize("direction", ["all", "incoming"])
+async def test_empty_sender_link_search_uses_effective_rpc(kind, direction):
+    backend, client = adapter(
+        page(
+            [
+                row(3, from_id=types.PeerUser(42), entities=[types.MessageEntityUrl(0, 4)]),
+                row(2, from_id=types.PeerUser(42)),
+                row(1, from_id=types.PeerUser(43), entities=[types.MessageEntityUrl(0, 4)]),
+            ]
+        )
+    )
+    backend.chat_gateway.cache[CHAT.id] = CHAT.model_copy(update={"type": kind})
+    request = SearchRead("", ReadFilters(has_link=True, direction=direction), sender_id="42")
+    result = await backend.read(CHAT.id, request)
+    rpc = last_request(client)
+    if kind == "group":
+        assert isinstance(rpc, functions.messages.SearchRequest) and rpc.from_id
+    else:
+        assert isinstance(rpc, functions.messages.GetHistoryRequest)
+    assert [m.message_ref.message_id for m in result.messages] == [3]
+
+
+async def test_batch_resolves_username_once_and_only_within_call():
+    from telegram_mcp.bootstrap import build_service
+
+    backend, client = adapter(page([]))
+    client.get_entity.return_value = channel()
+    client.get_messages.return_value = [row(i) for i in range(1, 101)]
+    settings = Settings(allowed_chat_ids=[CHAT.id])
+    service = build_service(backend, settings)
+    try:
+        refs = [f"https://t.me/{'NEWS' if i % 2 else 'news'}/{i}" for i in range(1, 101)]
+        result = await service.get_messages(refs)
+        assert [m.message_ref.message_id for m in result.messages] == list(range(1, 101))
+        client.get_entity.assert_awaited_once()
+        client.get_messages.assert_awaited_once()
+        client.get_entity.return_value = channel(456)
+        changed = await service.get_messages(refs[:1])
+        assert not changed.messages and changed.issues[0].code == "ACCESS_DENIED"
+        assert client.get_entity.await_count == 2
+        client.get_messages.assert_awaited_once()
+    finally:
+        await service.close()
+
+
+@pytest.mark.parametrize("path", ["history", "watch", "export", "thread"])
+async def test_mismatched_message_source_stops_normalization(path):
+    from telegram_mcp.application.requests import HistoryRead, ThreadRead
+
+    backend, client = adapter(page([]))
+    client.get_messages.return_value = [row(42, cid=456)]
+    with pytest.raises(ToolError, match="PAGINATION_INCOMPLETE"):
+        if path == "watch":
+            await backend.observe_messages(CHAT.id, [42])
+        elif path == "export":
+            await backend.read_incremental(CHAT.id, after_id=41, through_id=42, limit=1)
+        elif path == "thread":
+            await backend.read(CHAT.id, ThreadRead(thread_id=1))
+        else:
+            await backend.read(CHAT.id, HistoryRead())

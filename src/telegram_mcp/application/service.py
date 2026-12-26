@@ -193,8 +193,8 @@ class Service(OutboundService):
     async def find_folder(self, title: str) -> FolderName:
         return await self._catalog.find_folder(title)
 
-    def watch_name_suggestions(self, prefix: str) -> list[str]:
-        return self._watches.name_suggestions(prefix)
+    async def watch_name_suggestions(self, prefix: str) -> list[str]:
+        return await self._watches.name_suggestions(prefix)
 
     async def get_watch_changes(
         self, name: str, limit: int = 30, ack_batch_id: str | None = None, save: bool = False
@@ -250,21 +250,25 @@ class Service(OutboundService):
             attachment_id, extraction_id, text_offset, text_limit
         )
 
-    async def get_status(self) -> dict[str, object]:
+    async def get_status(self, *, compact: bool = False) -> dict[str, object]:
         status = await self._runtime.status()
         policy = self._policies.current()
         writes = self._write_policy()
         extraction_available = self._extractions.parser.available
+        status["last_extraction_worker"] = getattr(self._extractions.parser, "last_isolation", None)
         stored: list[dict[str, object]] = []
+        journal: dict[str, object] = {"cooldowns_fresh": False, "state": "unchecked"}
         if (
             self._outbound is not None
             and (writes.enabled or writes.allow_outbound_inspection)
             and status.get("authorized") is True
         ):
             try:
+                journal.update(await self._outbound.store.journal_health())
                 stored = await self._journal.cooldowns()
-            except ToolError:
-                pass
+                journal.update(state="full" if journal["full"] else "ready", cooldowns_fresh=True)
+            except ToolError as exc:
+                journal.update(state="unavailable", error=exc.code)
         return policy_status(
             status,
             policy,
@@ -273,6 +277,8 @@ class Service(OutboundService):
             self._archive.enabled,
             self._limits.cursor_ttl_seconds,
             stored,
+            journal,
+            compact=compact,
         )
 
     async def list_folders(self, query: str | None = None) -> list[Folder]:

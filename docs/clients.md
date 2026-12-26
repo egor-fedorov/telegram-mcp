@@ -7,7 +7,7 @@ shared server in a terminal:
 telegram-mcp serve --transport http
 ```
 
-Keep that terminal open, or use the optional [Linux systemd user service](autostart.md)
+Keep that terminal open, or use the optional [autostart guides for Linux, macOS and Windows](autostart.md)
 to start the shared server at login. Each client below launches a STDIO `connect` proxy to
 `http://127.0.0.1:8765/mcp`. The proxy reads the bearer token from your local user
 profile; no Telegram credentials or HTTP token belong in these client configurations.
@@ -34,6 +34,10 @@ Version 0.5 adds optional arguments to existing tools and two prompts. Upgrade t
 shared server and proxies together, restart them and refresh tools and prompts.
 Configure `archive_directory` before using `watch_digest` with its default saving mode.
 
+## Client deadlines
+
+Allow time for queueing, confirmation, transfer and Telegram RPCs. The confirmation form and upload can each take 120 seconds. The proxy has a 300-second read timeout. A longer client deadline cannot extend that upstream limit. After a timeout check the receipt by operation ID or idempotency key before retrying the exact same request. [Recovery](outbound.md#confirm-and-recover-sends)
+
 ## Codex
 
 Merge this table into your existing `~/.codex/config.toml`, preserving other settings:
@@ -43,7 +47,7 @@ Merge this table into your existing `~/.codex/config.toml`, preserving other set
 command = "uvx"
 args = ["--python", "3.12", "--from", "telegram-context-mcp==0.10.0", "telegram-mcp", "connect"]
 startup_timeout_sec = 20
-tool_timeout_sec = 120
+tool_timeout_sec = 360
 enabled_tools = [
   "get_status", "list_folders", "list_chats", "get_chat", "search_messages",
   "get_history", "get_messages", "get_album", "get_context", "get_thread",

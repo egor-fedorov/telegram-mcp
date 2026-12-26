@@ -53,7 +53,12 @@ class CallbackService:
             await self._button(ref, button_id, revision)
 
         async def dispatch(operation: OutboundOperation) -> CallbackReceipt:
-            return await self.context.backend.callback(operation, ref, button_id, revision)
+            async def progress(answer: CallbackReceipt | None) -> None:
+                await self.journal.callback_progress(operation, answer)
+
+            return await self.context.backend.callback(
+                operation, ref, button_id, revision, progress
+            )
 
         result = await self.journal.run(
             account=account,

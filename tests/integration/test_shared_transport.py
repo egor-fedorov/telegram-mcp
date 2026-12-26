@@ -205,7 +205,7 @@ async def test_wrong_token_has_safe_actionable_error_and_cannot_reach_backend(
     async with running_server(tmp_path) as (settings, backend):
         other = settings.model_copy(update={"http_token_path": tmp_path / "other-token"})
         wrong = load_token(other.http_token_path, create=True)
-        with pytest.raises(ToolError, match="SHARED_SERVER_UNAVAILABLE") as caught:
+        with pytest.raises(ToolError, match="HTTP_TOKEN_ERROR") as caught:
             await connect(other)
         assert "same token file" in str(caught.value)
         assert wrong not in str(caught.value)
@@ -455,7 +455,7 @@ async def test_managed_bridge_reconnects_after_http_restart_without_replaying(
                     )
                     assert interrupted.is_error
                     assert isinstance(interrupted.content[0], TextContent)
-                    assert "SHARED_SERVER_UNAVAILABLE" in interrupted.content[0].text
+                    assert "HTTP_TOKEN_ERROR" in interrupted.content[0].text
                     assert second_outbound.send_calls == []
 
                     recovered_status = await client.call_tool("get_status", {})
@@ -508,3 +508,51 @@ async def test_token_lease_precedes_telegram_and_restarted_app_rejects_old_beare
         await _serve_http(service, settings)
         assert backend.backend_calls == ["close"]
     assert accepted == [True, False]
+
+
+@pytest.mark.parametrize("mode", ["legacy", "auto"])
+@pytest.mark.parametrize("status,expected", [(401, "HTTP_TOKEN_ERROR"), (503, "SERVER_BUSY")])
+async def test_http_failure_survives_sdk_without_replaying(
+    tmp_path, monkeypatch, mode, status, expected
+):
+    import httpx2
+
+    from telegram_mcp.adapters.bridge_errors import BridgeTransport
+
+    original = httpx2.AsyncHTTPTransport.handle_async_request
+    rejected = []
+
+    async def respond(self, request):
+        if (
+            isinstance(self, BridgeTransport)
+            and request.method == "POST"
+            and b'"tools/call"' in request.content
+        ):
+            rejected.append(status)
+            return httpx2.Response(status, headers={"Retry-After": "37"}, text="sensitive details")
+        return await original(self, request)
+
+    monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", respond)
+    async with running_server(tmp_path) as (settings, backend):
+        async with shared_client(settings) as upstream:
+            async with Client(create_bridge(upstream), mode=mode, cache=None) as client:
+                result = await client.call_tool("get_status", {})
+                assert result.is_error and isinstance(result.content[0], TextContent)
+                text = result.content[0].text
+                assert expected in text and "sensitive details" not in text
+                if status == 503:
+                    assert '"retry_after_seconds":37' in text
+                assert rejected == [status] and not backend.backend_calls
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows exclusive listener ownership")
+def test_windows_listener_remains_exclusive_until_close_and_rebinds_afterwards():
+    with socket.socket() as first:
+        bind_loopback(first, 0)
+        port = first.getsockname()[1]
+        first.listen()
+        with socket.socket() as second, pytest.raises(OSError):
+            bind_loopback(second, port)
+    with socket.socket() as restarted:
+        bind_loopback(restarted, port)
+        restarted.listen()

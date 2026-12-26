@@ -39,7 +39,11 @@ def register(server: MCPServer[None], service: Service, expose: Expose) -> None:
         """Find saved subscription names, source counts and pending batches after a new session."""
         return wire.encode(await service.list_watches())
 
-    @server.tool(annotations=PERSISTENT_READ)
+    advance = ToolAnnotations(
+        read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=True
+    )
+
+    @server.tool(annotations=advance)
     @expose
     async def get_watch_changes(
         name: str,
@@ -49,9 +53,11 @@ def register(server: MCPServer[None], service: Service, expose: Expose) -> None:
     ) -> Annotated[CallToolResult, wire.WatchChangesResult]:
         """Poll a named subscription without managing per-chat tokens.
 
-        A non-null batch_id must be acknowledged after processing, even when complete.
-        Pass the processed batch as ack_batch_id to acknowledge and poll in one call,
-        or use ack_watch_changes. Retrying that acknowledgement cannot confirm a newer batch.
+        Acknowledging consumes a batch for all clients. Check returned_count against your
+        budget before processing every change and omission. Stop on failure or oversize.
+        With save=true verify saved_file. If complete or out of budget use ack_watch_changes
+        and stop. Only pass ack_batch_id to continue an incomplete pass with budget left.
+        With save=false deliver first and wait for explicit acknowledgement instructions.
         Until then the same saved batch is replayed, including after restart; limit
         applies only to new batches. Empty progress needs no acknowledgement.
         save=true (requires archive_directory) writes each batch to a permanent JSONL copy
@@ -62,15 +68,19 @@ def register(server: MCPServer[None], service: Service, expose: Expose) -> None:
         """
         return wire.encode(await service.get_watch_changes(name, limit, ack_batch_id, save))
 
-    @server.tool(annotations=PERSISTENT_READ)
+    @server.tool(
+        annotations=ToolAnnotations(
+            read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=True
+        )
+    )
     @expose
     async def ack_watch_changes(
         name: str, batch_id: str
     ) -> Annotated[CallToolResult, wire.WatchAcknowledgement]:
         """Confirm a processed batch and atomically advance its subscription positions.
 
-        Only acknowledge after processing its messages and omissions. A duplicate
-        acknowledgement is safe; an old ID cannot acknowledge a newer pending batch.
+        This consumes the batch for all clients without polling. Process all items first.
+        Repeating the same ID is safe. An old ID cannot acknowledge a newer batch.
         """
         return wire.encode(await service.ack_watch_changes(name, batch_id))
 

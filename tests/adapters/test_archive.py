@@ -315,3 +315,16 @@ async def test_crash_recovery_and_verification_share_the_sidecar_contract(tmp_pa
         await archive_store.save(
             data, "jobs.jsonl", digest, mime_type="application/x-ndjson", source=source, key=key
         )
+
+
+async def test_archive_manifest_limit_applies_to_the_bytes_parsed(archive_store, monkeypatch):
+    from telegram_mcp.adapters import archive
+
+    saved = await save_file(archive_store)
+    path = Path(saved.metadata_path)
+    content = await asyncio.to_thread(path.read_bytes)
+    monkeypatch.setattr(archive, "_MAX_METADATA_BYTES", len(content))
+    assert await archive_store.verify(saved)
+    for invalid in [content + b" ", b"!", b"\xff"]:
+        await asyncio.to_thread(path.write_bytes, invalid)
+        assert not await archive_store.verify(saved)

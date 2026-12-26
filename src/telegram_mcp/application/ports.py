@@ -15,6 +15,7 @@ from telegram_mcp.domain.models import (
     Message,
     MessageRef,
     PublicChannel,
+    ToolError,
 )
 from telegram_mcp.domain.policy import ReadPolicy
 
@@ -148,7 +149,9 @@ class MessagePort(Protocol):
     async def search_global(
         self, request: SearchRead, *, offset: GlobalOffset, limit: int, chat_ids: list[str]
     ) -> GlobalBatch: ...
-    async def resolve_message(self, ref: str | MessageRef) -> MessageRef: ...
+    async def resolve_message(
+        self, ref: str | MessageRef, *, resolved: dict[str, str | ToolError] | None = None
+    ) -> MessageRef: ...
     async def message(self, ref: MessageRef) -> Message | None: ...
     async def messages(self, chat_id: str, message_ids: list[int]) -> dict[int, Message | None]: ...
     async def history_window(

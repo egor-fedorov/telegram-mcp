@@ -55,12 +55,12 @@ Stop any manually started server and standalone STDIO clients using this session
    telegram_mcp_unit_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
    install -d -m 700 "$telegram_mcp_unit_dir"
    curl --fail --location \
-     https://raw.githubusercontent.com/egor-fedorov/telegram-mcp/v0.8.0/contrib/systemd/telegram-mcp.service \
+     https://raw.githubusercontent.com/egor-fedorov/telegram-mcp/v0.10.0/contrib/systemd/telegram-mcp.service \
      --output "$telegram_mcp_unit_dir/telegram-mcp.service"
    ```
 
    From a checkout, copying `contrib/systemd/telegram-mcp.service` to that directory is
-   equivalent. The download URL pins the unit to the reviewed `v0.8.0` release;
+   equivalent. The download URL pins the unit to the reviewed `v0.10.0` release;
    review future unit changes before replacing an existing installation.
 
    Review the file before enabling it. For a custom configuration location, including
@@ -201,7 +201,7 @@ References: [systemd service lifecycle](https://www.freedesktop.org/software/sys
 
 ## macOS LaunchAgent
 
-Install the CLI with `uv tool install telegram-context-mcp` and complete login in a terminal. Stop any existing owner of the session. From the checkout, install the [LaunchAgent template](../contrib/launchd/io.github.egor-fedorov.telegram-mcp.plist) for your logged-in user. Set `config` to the same absolute TOML path used by your client.
+Install the CLI with `uv tool install telegram-context-mcp` and complete login in a terminal. Stop any existing owner of the session. Download and review the [LaunchAgent template](../contrib/launchd/io.github.egor-fedorov.telegram-mcp.plist) for your logged-in user. Set `config` to the same absolute TOML path used by your client.
 
 ```sh
 label=io.github.egor-fedorov.telegram-mcp
@@ -209,7 +209,10 @@ agent="$HOME/Library/LaunchAgents/$label.plist"
 config="$HOME/Library/Application Support/telegram-mcp/config.toml"
 mkdir -p "$HOME/Library/LaunchAgents"
 install -d -m 700 "$HOME/Library/Logs/telegram-mcp"
-install -m 600 "contrib/launchd/$label.plist" "$agent"
+version=$(telegram-mcp --version | awk '{print $NF}')
+curl --fail --location "https://raw.githubusercontent.com/egor-fedorov/telegram-mcp/v$version/contrib/launchd/$label.plist" --output "$label.plist"
+cat "$label.plist"
+install -m 600 "$label.plist" "$agent"
 plutil -replace ProgramArguments.0 -string "$(uv tool dir --bin)/telegram-mcp" "$agent"
 plutil -replace ProgramArguments.2 -string "$config" "$agent"
 plutil -replace StandardErrorPath -string "$HOME/Library/Logs/telegram-mcp/server.log" "$agent"
@@ -225,10 +228,14 @@ Check `get_status` through your client and inspect `~/Library/Logs/telegram-mcp/
 Install the CLI with `uv tool install telegram-context-mcp`, then complete login and stop the existing server. In a regular PowerShell terminal, use your installed executable and the same absolute configuration path you pass to `connect`. The [task template](../contrib/windows/telegram-mcp-task.ps1) previews the current user's task definition. Add `-Install` to register it.
 
 ```powershell
+$version = (telegram-mcp --version).Split()[-1]
+$template = "https://raw.githubusercontent.com/egor-fedorov/telegram-mcp/v$version/contrib/windows/telegram-mcp-task.ps1"
+Invoke-WebRequest -Uri $template -OutFile .\telegram-mcp-task.ps1
+Get-Content .\telegram-mcp-task.ps1
 $exe = Join-Path (uv tool dir --bin) 'telegram-mcp.exe'
 $config = Read-Host 'Full path to your telegram-mcp config.toml'
-.\contrib\windows\telegram-mcp-task.ps1 -Executable $exe -ConfigFile $config
-.\contrib\windows\telegram-mcp-task.ps1 -Executable $exe -ConfigFile $config -Install
+.\telegram-mcp-task.ps1 -Executable $exe -ConfigFile $config
+.\telegram-mcp-task.ps1 -Executable $exe -ConfigFile $config -Install
 Start-ScheduledTask -TaskName telegram-mcp
 Get-ScheduledTaskInfo -TaskName telegram-mcp
 ```

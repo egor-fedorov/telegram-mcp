@@ -737,6 +737,52 @@
       ],
       "type": "object"
     },
+    "JournalHealth": {
+      "additionalProperties": false,
+      "properties": {
+        "bytes_used": {
+          "type": "integer"
+        },
+        "cooldowns_fresh": {
+          "type": "boolean"
+        },
+        "entries": {
+          "type": "integer"
+        },
+        "error": {
+          "type": "string"
+        },
+        "full": {
+          "type": "boolean"
+        },
+        "max_bytes": {
+          "type": "integer"
+        },
+        "max_entries": {
+          "type": "integer"
+        },
+        "reserved_bytes": {
+          "type": "integer"
+        },
+        "state": {
+          "enum": [
+            "unchecked",
+            "ready",
+            "full",
+            "unavailable"
+          ],
+          "type": "string"
+        },
+        "warning": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "state",
+        "cooldowns_fresh"
+      ],
+      "type": "object"
+    },
     "Message": {
       "additionalProperties": false,
       "properties": {
@@ -1829,13 +1875,40 @@
         "status"
       ],
       "type": "object"
+    },
+    "WorkerIsolation": {
+      "additionalProperties": false,
+      "properties": {
+        "landlock": {
+          "type": "boolean"
+        },
+        "memory_limit_bytes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "windows_job": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "landlock",
+        "windows_job",
+        "memory_limit_bytes"
+      ],
+      "type": "object"
     }
   },
   "tools": {
     "ack_watch_changes": {
       "annotations": {
-        "destructive_hint": false,
-        "idempotent_hint": false,
+        "destructive_hint": true,
+        "idempotent_hint": true,
         "open_world_hint": true,
         "read_only_hint": false,
         "title": null
@@ -3738,7 +3811,12 @@
         "title": null
       },
       "input": {
-        "properties": {},
+        "properties": {
+          "compact": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
         "type": "object"
       },
       "output": {
@@ -3784,11 +3862,23 @@
             },
             "type": "array"
           },
+          "allowed_chat_ids_count": {
+            "type": "integer"
+          },
+          "allowed_chat_ids_truncated": {
+            "type": "boolean"
+          },
           "allowed_folder_ids": {
             "items": {
               "type": "integer"
             },
             "type": "array"
+          },
+          "allowed_folder_ids_count": {
+            "type": "integer"
+          },
+          "allowed_folder_ids_truncated": {
+            "type": "boolean"
           },
           "allowed_write_chat_ids": {
             "items": {
@@ -3796,6 +3886,12 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "allowed_write_chat_ids_count": {
+            "type": "integer"
+          },
+          "allowed_write_chat_ids_truncated": {
+            "type": "boolean"
           },
           "archive_enabled": {
             "type": "boolean"
@@ -3865,6 +3961,19 @@
           "error": {
             "$ref": "#/$defs/Issue"
           },
+          "journal": {
+            "$ref": "#/$defs/JournalHealth"
+          },
+          "last_extraction_worker": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/WorkerIsolation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "message_action_confirmation": {
             "enum": [
               "per_rule",
@@ -3913,6 +4022,8 @@
           }
         },
         "required": [
+          "last_extraction_worker",
+          "journal",
           "server",
           "connect",
           "authorized",
@@ -4076,7 +4187,7 @@
     },
     "get_watch_changes": {
       "annotations": {
-        "destructive_hint": false,
+        "destructive_hint": true,
         "idempotent_hint": false,
         "open_world_hint": true,
         "read_only_hint": false,

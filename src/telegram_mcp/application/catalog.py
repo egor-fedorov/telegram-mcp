@@ -1,6 +1,7 @@
 """Catalog browsing with fresh policy checks and immutable cursor snapshots."""
 
 from dataclasses import dataclass
+from datetime import datetime
 
 from telegram_mcp.application.access import AccessFactory
 from telegram_mcp.application.common import check_limit, fingerprint
@@ -10,11 +11,19 @@ from telegram_mcp.domain.models import Chat, ChatPage, Folder, Scope, ToolError
 from telegram_mcp.domain.references import reject_service_chat_ref
 
 
-@dataclass
+@dataclass(frozen=True, slots=True)
+class ChatSnapshot:
+    """Immutable serialized rows shared by every branch of one traversal."""
+
+    rows: tuple[str, ...]
+    ids: tuple[str, ...]
+    resolved_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
 class ChatState:
-    chats: list[Chat]
+    snapshot: ChatSnapshot
     index: int
-    scope: Scope
 
 
 class CatalogService:
@@ -87,17 +96,20 @@ class CatalogService:
                 chats, folders, allowed, folder_ids, query=query, chat_type=chat_type
             )
             state = ChatState(
-                selected,
-                0,
-                Scope(
-                    folder_ids=folder_ids or [],
-                    chat_ids=[c.id for c in selected],
-                    resolved_at=self.clock.utc_now(),
+                ChatSnapshot(
+                    tuple(chat.model_dump_json() for chat in selected),
+                    tuple(chat.id for chat in selected),
+                    self.clock.utc_now(),
                 ),
+                0,
             )
-        for chat in state.chats:
-            access.require_access(chat.id)
-        page = state.chats[state.index : state.index + limit]
+        snapshot = state.snapshot
+        for cid in snapshot.ids:
+            access.require_access(cid)
+        page = [
+            Chat.model_validate_json(row)
+            for row in snapshot.rows[state.index : state.index + limit]
+        ]
         if cursor:
             visible = {folder.id for folder in folders}
             page = [
@@ -113,17 +125,18 @@ class CatalogService:
                 )
                 for chat in page
             ]
-        state.index += len(page)
-        more = state.index < len(state.chats)
-        token = self.cursors.put("chats", fp, state) if more else None
+        end = state.index + len(page)
+        more = end < len(snapshot.ids)
+        token = self.cursors.put("chats", fp, ChatState(snapshot, end)) if more else None
         return ChatPage(
             chats=page,
             next_cursor=token,
-            scope=state.scope.model_copy(
-                update={
-                    "complete": not more,
-                    "pending_chat_ids": [chat.id for chat in state.chats[state.index :]],
-                }
+            scope=Scope(
+                folder_ids=folder_ids or [],
+                chat_ids=list(snapshot.ids),
+                resolved_at=snapshot.resolved_at,
+                complete=not more,
+                pending_chat_ids=list(snapshot.ids[end:]),
             ),
         )
 

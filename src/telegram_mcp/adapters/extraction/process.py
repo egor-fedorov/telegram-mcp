@@ -44,6 +44,7 @@ class DocumentParser:
         self._jobs: dict[asyncio.subprocess.Process, object] = {}
         self._workdirs: dict[asyncio.subprocess.Process, tempfile.TemporaryDirectory[str]] = {}
         self._closed = False
+        self.last_isolation: dict[str, object] | None = None
 
     @property
     def available(self) -> bool:
@@ -59,7 +60,13 @@ class DocumentParser:
                 raise ToolError("EXTRACTION_FAILED", "The document parser has closed.")
             async with asyncio.timeout(PARSER_TIMEOUT_SECONDS):
                 payload = await self._exchange(process, data)
-            return self._decode(payload)
+                document, report = await asyncio.to_thread(self._decode, payload)
+            if report is not None:
+                report["windows_job"] = process in self._jobs
+                if process in self._jobs:
+                    report["memory_limit_bytes"] = MAX_WORKER_MEMORY_BYTES
+            self.last_isolation = report
+            return document
         except TimeoutError:
             raise ToolError("EXTRACTION_TIMEOUT", "Document parsing exceeded 30 seconds.") from None
         except (OSError, ValueError, ValidationError):
@@ -148,7 +155,7 @@ class DocumentParser:
         return b"".join(chunks)
 
     @staticmethod
-    def _decode(payload: bytes) -> ExtractedDocument:
+    def _decode(payload: bytes) -> tuple[ExtractedDocument, dict[str, object] | None]:
         result = json.loads(payload)
         if isinstance(result, dict) and "error" in result:
             error = result["error"]
@@ -157,7 +164,17 @@ class DocumentParser:
                 if isinstance(message, str) and len(message) <= 1000:
                     raise ToolError(error["code"], message)
             raise ValueError("Invalid worker error")
-        return ExtractedDocument.model_validate(result)
+        report = None
+        if isinstance(result, dict) and "worker" in result:
+            raw = result["worker"]
+            if not isinstance(raw, dict) or not isinstance(raw.get("landlock"), bool):
+                raise ValueError("Invalid isolation report")
+            memory = raw.get("memory_limit_bytes")
+            if memory is not None and (type(memory) is not int or memory <= 0):
+                raise ValueError("Invalid memory bound")
+            report = {"landlock": raw["landlock"], "memory_limit_bytes": memory}
+            result = result.get("document")
+        return ExtractedDocument.model_validate(result), report
 
     async def _stop(self, process: asyncio.subprocess.Process, *, drain: bool = True) -> None:
         if process.returncode is None:

@@ -12,6 +12,8 @@ from telegram_mcp.domain import changes, models, watches
 # distinguish exhaustion, unavailable anchors and unverified authorization.
 _NULL_CONTROLS = {
     "authorized",
+    "last_extraction_worker",
+    "memory_limit_bytes",
     "confirmation_supported",
     "confirmation_required",
     "text_matches",

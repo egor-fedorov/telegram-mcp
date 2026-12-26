@@ -670,3 +670,31 @@ async def test_draft_locks_are_reclaimed_after_write(tmp_path):
         await env.service.create_draft("1", "Temporary lock check")
         gc.collect()
         assert len(env.service._drafts._locks) == 0
+
+
+@pytest.mark.parametrize("per_entry", [False, True])
+@pytest.mark.parametrize(
+    "code", ["ATTACHMENT_PROTECTED", "AUTH_NOTIFICATION_FILTERED", "CONNECTION_ERROR"]
+)
+async def test_file_listing_omits_revoked_metadata_and_propagates_outages(
+    tmp_path, monkeypatch, per_entry, code
+):
+    async with outbound_fixture(tmp_path) as env:
+        env.settings.allow_attachment_downloads = True
+        await env.store.register(
+            "101", "file.txt", "text/plain", b"data", env.clock.utc_now(), "1:10:document", "id"
+        )
+
+        async def batch(chat, items):
+            error = ToolError(code, "Unavailable")
+            if per_entry:
+                return {"1:10:document": error}
+            raise error
+
+        monkeypatch.setattr(env.backend, "prepare_attachments", batch)
+        if code == "CONNECTION_ERROR":
+            with pytest.raises(ToolError, match=code):
+                await env.service.list_files()
+        else:
+            assert not (await env.service.list_files()).files
+        assert not env.telegram.send_calls

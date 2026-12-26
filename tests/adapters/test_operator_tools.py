@@ -115,6 +115,20 @@ def test_watch_maintenance_bound_to_local_session(tmp_path, monkeypatch, capsys)
     with closing(WatchStore(settings.session_path)) as store:
         assert store.get("jobs", "other") is not None
         assert store.get("jobs", hashlib.sha256(key).hexdigest()) is None
+        store.save(state, hashlib.sha256(key).hexdigest())
+    for apply in (False, True):
+        args.action, args.apply = "prune-inactive", apply
+        run(settings, tmp_path, args)
+        result = json.loads(capsys.readouterr().out)
+        assert result == {
+            "bindings": 1,
+            "watches": 1,
+            "bytes": len(state.model_dump_json().encode()),
+            "deleted": int(apply),
+        }
+        with closing(WatchStore(settings.session_path)) as store:
+            assert store.get("jobs", hashlib.sha256(key).hexdigest()) == state
+            assert (store.get("jobs", "other") is None) is apply
 
 
 async def test_restore_respects_manual_edit_and_user_ownership(tmp_path):
