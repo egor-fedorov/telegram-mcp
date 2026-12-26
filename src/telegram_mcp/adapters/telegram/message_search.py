@@ -103,6 +103,9 @@ class MessageSearch:
             if request.sender_id is None
             else types.InputMessagesFilterEmpty()
         )
+        # A broadcast channel can itself be the sender. Telegram may reject
+        # from_id there, so use the same local sender check as private dialogs.
+        native_sender = request.sender_id if chat.type == "group" else None
         boundary = filters.date_from if oldest else filters.date_to
         if (
             offset == 0
@@ -113,8 +116,7 @@ class MessageSearch:
                     not request.query
                     and (
                         not isinstance(selected_filter, types.InputMessagesFilterEmpty)
-                        or request.sender_id is None
-                        or chat.type in ("private", "bot", "saved")
+                        or native_sender is None
                         or filters.direction != "all"
                         or filters.include_button_urls
                     )
@@ -126,8 +128,8 @@ class MessageSearch:
             position if isinstance(offset, SearchAnchor) else position + 1 if oldest else position
         )
         sender = None
-        if request.sender_id is not None and chat.type not in ("private", "bot", "saved"):
-            sender = await self.runtime.call(client.get_input_entity(int(request.sender_id)))
+        if native_sender is not None:
+            sender = await self.runtime.call(client.get_input_entity(int(native_sender)))
         rpc = self._chat_request(request, entity, selected_filter, sender, offset_id, limit)
         response = await self.runtime.call(client(rpc))
         return self._chat_page(response, chat_id, chat, request, offset, limit)

@@ -354,7 +354,39 @@ async def test_sender_search_keeps_native_filter_empty_and_checks_links_locally(
     )
     result = await backend.read(CHAT.id, SearchRead("Post", ReadFilters(has_link=True), "42"))
     assert isinstance(last_request(client).filter, types.InputMessagesFilterEmpty)
+    assert last_request(client).from_id is None
     assert [message.message_ref.message_id for message in result.messages] == [19]
+
+
+@pytest.mark.parametrize("oldest", [False, True])
+async def test_channel_sender_link_search_uses_local_predicates_after_anchor(oldest):
+    backend, client = adapter(page([row(10)]))
+    request = SearchRead(
+        "",
+        ReadFilters(
+            has_link=True,
+            date_from=BASE,
+            date_to=BASE + timedelta(seconds=20),
+            oldest_first=oldest,
+        ),
+        sender_id=CHAT.id,
+    )
+    anchor = await backend.read(CHAT.id, request)
+    assert isinstance(last_request(client), functions.messages.GetHistoryRequest)
+    assert isinstance(anchor.next_offset, SearchAnchor)
+    start = 11 if oldest else 7
+    link = types.MessageEntityUrl(0, 4)
+    client.return_value = page(
+        [
+            row(start + 2, from_id=types.PeerChannel(123), entities=[link]),
+            row(start + 1, from_id=types.PeerUser(42), entities=[link]),
+            row(start, from_id=types.PeerChannel(123)),
+        ],
+        full=True,
+    )
+    batch = await backend.read(CHAT.id, request, offset=anchor.next_offset)
+    assert isinstance(last_request(client), functions.messages.GetHistoryRequest)
+    assert [m.message_ref.message_id for m in batch.messages] == [start + 2]
 
 
 async def test_global_preserves_available_rows_when_peer_cannot_be_continued() -> None:
@@ -406,7 +438,7 @@ async def test_search_respects_both_orders_across_raw_pages(oldest: bool) -> Non
     assert client.await_count == 2
 
 
-@pytest.mark.parametrize("kind", ["private", "bot", "saved", "group"])
+@pytest.mark.parametrize("kind", ["private", "bot", "saved", "group", "channel"])
 @pytest.mark.parametrize("direction", ["all", "incoming"])
 async def test_empty_sender_link_search_uses_effective_rpc(kind, direction):
     backend, client = adapter(

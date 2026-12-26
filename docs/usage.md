@@ -613,7 +613,10 @@ Use `search_messages(query="", has_link=true, chat_ids=["-1001234567890"])` to f
 link-bearing messages without a keyword. `has_link=false` excludes links; `null`/omission
 adds no link condition. An explicit direction with selected sources also accepts an empty keyword.
 The default link filter recognizes URL/TextURL entities and Telegram webpage media.
-It can be combined with `content_type`.
+It can be combined with `content_type` and `sender_id`. In broadcast channels,
+private dialogs, bots and Saved Messages, the server checks the sender locally.
+For an empty keyword this can require several history pages. Follow every cursor
+even when the current page has no matches.
 
 Some posts put the application or contact URL only in a keyboard button. To include
 those posts, supply `include_button_urls=true`, selected chats or folders, and both
