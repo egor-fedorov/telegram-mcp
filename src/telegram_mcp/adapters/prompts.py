@@ -190,10 +190,11 @@ with the remaining budget. A pending batch is replayed whole, so limit cannot sh
 it is larger, do not process or acknowledge it; stop and ask the user for a max_messages of \
 at least that count. Otherwise check that saved_file is present, then process every change \
 and omission in the batch, including items outside the focus.
-4. After processing a batch, acknowledge it by passing its batch_id as ack_batch_id in the \
-next get_watch_changes call (same name and save=true).
-5. Stop when complete is true or the budget of {budget} is used. Acknowledge the last \
-processed batch with ack_watch_changes and do not start another pass.
+4. Stop without acknowledgement on archive failure or missing saved_file for a batch. \
+After processing, if complete is true or the budget of {budget} is used, acknowledge the \
+last nonempty batch exactly once with ack_watch_changes and STOP. Never start another pass.
+5. Only if incomplete with budget left, continue step 2. Pass the processed batch_id as \
+ack_batch_id on that call only. For empty progress omit ack_batch_id. Respect retry delays.
 6. If ARCHIVE_DISABLED is reported, stop and tell the user to set archive_directory in the \
 local configuration, or to run this prompt with save=false.
 A null batch_id needs no acknowledgement. An unacknowledged batch is replayed, also after a \
@@ -308,7 +309,7 @@ digest, the user can run export_history."""
             return await self.guard(resolve)
         return await resolve()
 
-    def complete(
+    async def complete(
         self,
         ref: PromptReference | ResourceTemplateReference,
         name: str,
@@ -318,7 +319,7 @@ digest, the user can run export_history."""
             isinstance(ref, PromptReference) and ref.name == "watch_digest" and name == "watch_name"
         ):
             return Completion(values=[])
-        names = self.service.watch_name_suggestions(value.strip())
+        names = await self.service.watch_name_suggestions(value.strip())
         return Completion(
             values=names[:MAX_COMPLETIONS],
             has_more=len(names) > MAX_COMPLETIONS,

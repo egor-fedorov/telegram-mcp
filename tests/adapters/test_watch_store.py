@@ -83,3 +83,29 @@ async def test_watch_store_is_safe_across_worker_threads(tmp_path):
         assert await asyncio.to_thread(store.get, "watch-0", "auth") is None
     finally:
         await asyncio.to_thread(store.close)
+
+
+def test_inactive_binding_preview_never_removes_active_watches(tmp_path, monkeypatch):
+    store = WatchStore(tmp_path / "session", root=tmp_path / "state", maximum=1)
+    watch = WatchState(name="private", chat_ids=["1"], started_at=BASE)
+    try:
+        store.save(watch, "old")
+        preview = store.inactive("active")
+        assert preview == dict(
+            bindings=1, watches=1, bytes=len(watch.model_dump_json().encode()), deleted=0
+        )
+        with pytest.raises(ToolError, match="WATCH_STORAGE_FULL"):
+            store.save(watch, "active")
+        assert store.inactive("active", apply=True)["deleted"] == 1
+        store.save(watch, "active")
+        assert store.inactive("active", apply=True)["deleted"] == 0
+        assert store.get(watch.name, "active") == watch
+
+        def forbid(*args, **kwargs):
+            pytest.fail("summary must not parse stored batches")
+
+        monkeypatch.setattr(WatchState, "model_validate_json", forbid)
+        assert store.list("active")[0].name == "private"
+        assert store.names("old", "", 1) == []
+    finally:
+        store.close()

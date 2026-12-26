@@ -209,3 +209,29 @@ async def test_disk_failure_does_not_consume_input_checkpoint(tmp_path, monkeypa
         monkeypatch.setattr(env.exports, "save", save)
         retry = await env.service.get_changes(checkpoint=start.next_checkpoint)
         assert [c.message_ref.message_id for c in retry.changes] == [4]
+
+
+async def test_failed_final_export_keeps_only_its_own_head_until_published(tmp_path, monkeypatch):
+    backend = FakeBackend([msg("1", mid) for mid in range(1, 1002)])
+    settings = Settings(allowed_chat_ids=["1"], archive_directory=tmp_path / "archive")
+    async with incremental_fixture(tmp_path, backend=backend, settings=settings) as env:
+        env.checkpoints.maximum = 2
+        first = await env.service.export_history(chat_ref="1")
+        other = await env.service.export_history(chat_ref="1")
+
+        async def fail(*args, **kwargs):
+            raise ToolError("LOCAL_IO_ERROR", "Disk full")
+
+        monkeypatch.setattr(env.service._incremental.archive, "save", fail)
+        with pytest.raises(ToolError, match="LOCAL_IO_ERROR"):
+            await env.service.export_history(checkpoint=first.next_checkpoint, save=True)
+        sources = env.checkpoints.status()["sources"]
+        assert isinstance(sources, list) and sources[0]["protected"] == 2
+    async with incremental_fixture(tmp_path, backend=backend, settings=settings) as env:
+        env.checkpoints.maximum = 2
+        final = await env.service.export_history(checkpoint=first.next_checkpoint, save=True)
+        assert final.complete and final.export and final.export.saved_file
+        sources = env.checkpoints.status()["sources"]
+        assert isinstance(sources, list) and sources[0]["protected"] == 1
+        assert (await env.service.get_changes(chat_ref="1")).next_checkpoint
+        assert (await env.service.export_history(checkpoint=other.next_checkpoint)).complete

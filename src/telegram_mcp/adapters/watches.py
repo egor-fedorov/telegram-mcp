@@ -12,7 +12,7 @@ from pydantic import ValidationError
 from telegram_mcp.adapters.state_database import open_private_database
 from telegram_mcp.application.watch_ports import MAX_WATCH_BYTES, MAX_WATCHES
 from telegram_mcp.domain.models import ToolError
-from telegram_mcp.domain.watches import WatchState
+from telegram_mcp.domain.watches import WatchInfo, WatchState, watch_info
 
 
 def storage_error() -> ToolError:
@@ -46,7 +46,7 @@ class WatchStore:
         try:
             db = open_private_database(self.path, check_same_thread=False)
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version not in (0, 1):
+            if version not in (0, 1, 2):
                 raise ToolError("WATCH_INCOMPATIBLE", "Unknown subscription database version.")
             if version == 0:
                 if db.execute("SELECT name FROM sqlite_master").fetchone():
@@ -59,6 +59,11 @@ class WatchStore:
                         "payload TEXT NOT NULL, size INTEGER NOT NULL, PRIMARY KEY(binding, name))"
                     )
                     db.execute("PRAGMA user_version = 1")
+            if version < 2:
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    db.execute("ALTER TABLE watches ADD COLUMN summary TEXT")
+                    db.execute("PRAGMA user_version=2")
             db.execute("PRAGMA secure_delete = ON")
             self._connection = db
             return db
@@ -106,15 +111,28 @@ class WatchStore:
             except sqlite3.Error:
                 raise storage_error() from None
 
-    def list(self, binding: str) -> list[WatchState]:
+    def list(self, binding: str) -> list[WatchInfo]:
         with self._lock:
             try:
-                return [
-                    WatchState.model_validate_json(row[0])
-                    for row in self._db().execute(
-                        "SELECT payload FROM watches WHERE binding = ? ORDER BY name", (binding,)
-                    )
-                ]
+                db = self._db()
+                with db:
+                    # Backfill legacy rows once and only within the active binding.
+                    for name, payload in db.execute(
+                        "SELECT name, payload FROM watches WHERE binding=? AND summary IS NULL",
+                        (binding,),
+                    ):
+                        summary = watch_info(WatchState.model_validate_json(payload))
+                        db.execute(
+                            "UPDATE watches SET summary=? WHERE binding=? AND name=?",
+                            (summary.model_dump_json(), binding, name),
+                        )
+                    return [
+                        WatchInfo.model_validate_json(row[0])
+                        for row in db.execute(
+                            "SELECT summary FROM watches WHERE binding = ? ORDER BY name",
+                            (binding,),
+                        )
+                    ]
             except ValidationError:
                 raise ToolError(
                     "WATCH_INCOMPATIBLE", "Unsupported or damaged subscription state."
@@ -141,11 +159,37 @@ class WatchStore:
                             "was discarded.",
                         )
                     db.execute(
-                        "INSERT INTO watches VALUES (?, ?, ?, ?) ON CONFLICT(binding, name) "
-                        "DO UPDATE SET payload = excluded.payload, size = excluded.size",
-                        (binding, state.name, payload, size),
+                        "INSERT INTO watches VALUES (?, ?, ?, ?, ?) ON CONFLICT(binding, name) "
+                        "DO UPDATE SET payload=excluded.payload,size=excluded.size,"
+                        "summary=excluded.summary",
+                        (binding, state.name, payload, size, watch_info(state).model_dump_json()),
                     )
             except (sqlite3.Error, ValidationError):
+                raise storage_error() from None
+
+    def inactive(self, binding: str, *, apply: bool = False) -> dict[str, int]:
+        """Count or explicitly discard other login bindings under the CLI session lease."""
+        with self._lock:
+            if not self.path.exists():
+                return {"bindings": 0, "watches": 0, "bytes": 0, "deleted": 0}
+            try:
+                db = self._db()
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    bindings, watches, used = db.execute(
+                        "SELECT count(DISTINCT binding),count(*),coalesce(sum(size),0) "
+                        "FROM watches WHERE binding<>?",
+                        (binding,),
+                    ).fetchone()
+                    if apply:
+                        db.execute("DELETE FROM watches WHERE binding<>?", (binding,))
+                    return {
+                        "bindings": bindings,
+                        "watches": watches,
+                        "bytes": used,
+                        "deleted": watches if apply else 0,
+                    }
+            except sqlite3.Error:
                 raise storage_error() from None
 
     def delete(self, name: str, binding: str) -> bool:

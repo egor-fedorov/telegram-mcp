@@ -193,8 +193,8 @@ class Service(OutboundService):
     async def find_folder(self, title: str) -> FolderName:
         return await self._catalog.find_folder(title)
 
-    def watch_name_suggestions(self, prefix: str) -> list[str]:
-        return self._watches.name_suggestions(prefix)
+    async def watch_name_suggestions(self, prefix: str) -> list[str]:
+        return await self._watches.name_suggestions(prefix)
 
     async def get_watch_changes(
         self, name: str, limit: int = 30, ack_batch_id: str | None = None, save: bool = False

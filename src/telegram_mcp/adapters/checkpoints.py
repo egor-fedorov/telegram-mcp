@@ -48,6 +48,7 @@ class CheckpointStore:
         self._lock = threading.RLock()
         self._cooldowns: dict[str, datetime | None] = {}
         self._closed = False
+        self._binding: str | None = None
         self._writer_initialized = False
 
     def _db(self) -> sqlite3.Connection:
@@ -71,6 +72,30 @@ class CheckpointStore:
             if connection is not None:
                 connection.close()
             raise
+
+    def attach(self, binding: str) -> None:
+        """Reuse an existing database only after the backend has acquired its lease."""
+        with self._lock:
+            if self._binding != binding:
+                self._cooldowns.clear()
+                self._binding = binding
+            if self.path.exists():
+                self._db()
+                self._cooldowns.pop("session", None)
+
+    def finish_export(self, token: str, binding: str) -> None:
+        """A delivered final part has no successor. Retain its retry point until eviction."""
+        with self._lock:
+            try:
+                db = self._db()
+                with db:
+                    db.execute(
+                        "UPDATE checkpoints SET head=0 WHERE token=? AND binding=? "
+                        "AND kind='history' AND published=1",
+                        (token, binding),
+                    )
+            except sqlite3.Error:
+                raise _storage_error() from None
 
     def get(self, token: str, binding: str, kind: str) -> CheckpointState:
         if not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):

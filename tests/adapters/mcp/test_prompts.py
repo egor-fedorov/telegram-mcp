@@ -266,6 +266,8 @@ async def test_templates_state_trust_rules_and_keep_focus_separate():
         assert "forward_origin.message_ref is identical" in text
         assert "not proof of no matches" in text
     assert '"save": true' in watch and "saved_file is present" in watch
+    assert watch.index("ack_watch_changes and STOP") < watch.index("ack_batch_id")
+    assert "empty progress omit ack_batch_id" in watch
     assert "never create, recreate or reset" in watch
     assert "do not process or acknowledge it" in watch  # oversized replays stay pending
     assert "Do not call get_history once per chat" in period
@@ -317,13 +319,13 @@ async def test_watch_name_completion_is_local_and_prefix_filtered(tmp_path):
         assert set(env.backend.backend_calls[calls:]) <= {"local_checkpoint_binding"}
 
 
-def test_completion_respects_the_protocol_maximum():
+async def test_completion_respects_the_protocol_maximum():
     class Names:
-        def watch_name_suggestions(self, prefix: str) -> list[str]:
+        async def watch_name_suggestions(self, prefix: str) -> list[str]:
             return [f"{prefix}{index:03}" for index in range(101)]
 
     catalog = PromptCatalog(cast(Service, Names()))
-    result = catalog.complete(PromptReference(name="watch_digest"), "watch_name", "j")
+    result = await catalog.complete(PromptReference(name="watch_digest"), "watch_name", "j")
     assert len(result.values) == 100 and result.has_more
     assert result.values == sorted(result.values)
 

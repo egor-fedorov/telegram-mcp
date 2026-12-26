@@ -79,10 +79,12 @@ Do not substitute entity UTF-16 offsets for text continuation offsets.
    covering that count. With `save=true`, stop without acknowledgement if `saved_file`
    is absent. Otherwise process every change and omission, including items outside
    the requested topic.
-4. With `save=true`, acknowledge a processed intermediate batch using `ack_batch_id`
-   on the next `get_watch_changes` call with the same name and `save=true`. Stop when
-   `complete=true` or the budget is spent; acknowledge the final processed batch with
-   `ack_watch_changes(name=..., batch_id=...)` without starting another pass.
+4. With `save=true`, stop on archive failure. After processing, if `complete=true`
+   or the budget is spent, acknowledge the final processed batch with
+   `ack_watch_changes(name=..., batch_id=...)` and stop without starting another pass.
+   Only with an incomplete pass and remaining budget, use `ack_batch_id` for the
+   processed batch on the next `get_watch_changes` call with the same name and `save=true`.
+   Omit it on empty progress. Acknowledgement consumes a batch for all clients.
 5. With explicitly selected `save=false`, process at most one batch, return its digest
    and `batch_id`, and wait for the user's acknowledgement instruction after delivery.
    Do not acknowledge or poll again while preparing that first response.

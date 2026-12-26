@@ -33,13 +33,25 @@ async def drain(service, *, maximum=200):
     pytest.fail("Watch did not finish within the bounded number of calls")
 
 
-@pytest.mark.parametrize("count,budget", [(100, 1), pytest.param(1000, 12, marks=pytest.mark.slow)])
-async def test_warm_unchanged_channels_need_only_batched_metadata(tmp_path, count, budget):
+@pytest.mark.parametrize(
+    "count,budget", [(1, 1), (100, 1), pytest.param(1000, 12, marks=pytest.mark.slow)]
+)
+async def test_warm_unchanged_channels_need_only_batched_metadata(
+    tmp_path, count, budget, monkeypatch
+):
     backend = channels(count)
     settings = Settings(allowed_folder_ids=[1])
     async with incremental_fixture(tmp_path, backend=backend, settings=settings) as env:
         await env.service.create_watch("jobs", folder_ids=[1], date_from=BASE)
         assert len(await drain(env.service)) == count
+        env.checkpoints.status()
+    from unittest.mock import Mock
+
+    from telegram_mcp.adapters import checkpoints
+
+    opens = Mock(wraps=checkpoints.open_private_database)
+    monkeypatch.setattr(checkpoints, "open_private_database", opens)
+    async with incremental_fixture(tmp_path, backend=backend, settings=settings) as env:
         settings.rpc_pages_per_call = budget
         # Execution limits are intentionally immutable after server construction.
         env.service._incremental.limits = replace(
@@ -49,8 +61,9 @@ async def test_warm_unchanged_channels_need_only_batched_metadata(tmp_path, coun
         backend.peer_requests.clear()
         page = await env.service.get_watch_changes("jobs")
         assert page.complete and page.batch_id is None and not page.changes
-        assert len(backend.peer_requests) == count // 100
-        assert page.progress.rpc_pages_this_call == count // 100
+        assert opens.call_count <= 3
+        assert len(backend.peer_requests) == (count + 99) // 100
+        assert page.progress.rpc_pages_this_call == (count + 99) // 100
         assert page.progress.sources_this_call == count
         assert set(backend.backend_calls) <= {
             "checkpoint_binding",

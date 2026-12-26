@@ -122,6 +122,7 @@ class WatchService:
         ctx = self.context
         access = await ctx.access.load(explicit=folder_ids is None)
         binding = await ctx.backend.checkpoint_binding()
+        await asyncio.to_thread(ctx.checkpoints.attach, binding)
         ids: set[str] = set()
         for ref in chat_refs or []:
             await ctx.check_cooldown_async()
@@ -203,6 +204,8 @@ class WatchService:
         async with self._request(name):
             ctx = self.context
             binding = await ctx.backend.checkpoint_binding()
+            await asyncio.to_thread(ctx.checkpoints.attach, binding)
+            await ctx.check_cooldown_async()
             state = await self._get(name, binding)
             access = await ctx.access.load(explicit=not state.folder_ids)
             authorize = partial(self._authorize, state, access)
@@ -253,7 +256,7 @@ class WatchService:
         if not re.fullmatch(r"[A-Za-z0-9_-]{43}", batch_id):
             raise ToolError("INVALID_ARGUMENT", "Use the batch_id returned by get_watch_changes.")
 
-    def name_suggestions(self, prefix: str, limit: int = 101) -> list[str]:
+    async def name_suggestions(self, prefix: str, limit: int = 101) -> list[str]:
         """Local names for prompt completion: no Telegram request and no batch bodies."""
         if len(prefix) > 64 or not re.fullmatch(r"[a-z0-9_-]*", prefix):
             return []
@@ -261,8 +264,10 @@ class WatchService:
         if binding is None:
             return []
         try:
-            return self.store.names(binding, prefix, limit)
-        except ToolError:
+            async with asyncio.timeout(1):
+                names = await asyncio.to_thread(self.store.names, binding, prefix, min(limit, 101))
+            return names if binding == self.context.backend.local_checkpoint_binding() else []
+        except (ToolError, TimeoutError):
             return []
 
     async def list(self) -> WatchList:
@@ -270,7 +275,7 @@ class WatchService:
             await self.context.chats.check_authorization()
             binding = await self.context.backend.checkpoint_binding()
             states = await asyncio.to_thread(self.store.list, binding)
-            return WatchList(watches=[watch_info(state) for state in states])
+            return WatchList(watches=states)
 
     async def delete(self, name: str) -> WatchDeletion:
         async with self._request(name):

@@ -102,6 +102,7 @@ def parse_arguments() -> argparse.Namespace:
     apply_flag(restore)
     watches = verbs("watches")
     watches.add_parser("list")
+    apply_flag(watches.add_parser("prune-inactive", help="Preview watches from previous logins"))
     watches.add_parser("inspect").add_argument("name")
     delete = watches.add_parser("delete")
     delete.add_argument("name")
