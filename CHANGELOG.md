@@ -14,7 +14,18 @@ A version entry describes its target artifact. Verify publication on [PyPI](http
 
 - Upgrade the optional PDF parser to pypdf 7.2 or newer for [GHSA-vxwm-8m4v-3m2w](https://github.com/advisories/GHSA-vxwm-8m4v-3m2w). Reinstall the server with the extraction extra if you use it.
 
+### Operations and recovery
+
+- Add optional compact allowlists, independent journal health and the last successful extraction worker's isolation report to `get_status`.
+- Persist filtered bot replies before observation and reserve journal capacity transactionally. Count UTF-8 bytes and keep existing keys recoverable at capacity.
+- Release completed history exports for eviction, reuse checkpoint connections during polling and list watch summaries without reading pending deliveries. Preview stale logins with `watches prune-inactive` before explicit cleanup.
+- Migrate the watch and outbound databases to schema 2 on first use. Stop all owners and [back up local state before upgrading](docs/configuration.md#local-operator-commands). Older binaries cannot read the migrated stores.
+
 ### Fixes
+
+- Bind message batches and history to their source, resolve repeated usernames once per call, share catalog snapshots and use history when sender and link filters would produce an empty Telegram search.
+- Preserve overload delays and distinguish rejected tokens and expired sessions through `connect`. Bound phone login requests separately from user input.
+- Check archive manifest size before parsing, validate worker output off the event loop and make final watch acknowledgements explicit.
 
 - Permission flags now require TOML booleans and folder IDs require integers. [Check older profiles](docs/configuration.md#check-permission-types-when-upgrading) before restarting.
 - Draft writes distinguish explicit rejection from an unverified outcome. After `DRAFT_UNVERIFIED`, read the current draft before making further changes.

@@ -15,7 +15,7 @@ from automated verification of the published artifact.
 
 One archive targets Windows, macOS and Linux through the MCPB `uv` runtime. It
 contains the release wheel and locked dependencies' metadata, not an installed
-Python environment. A compatible host installs Python 3.12 and dependencies on
+Python environment. The bundle and Registry accept Python 3.12–3.15. A compatible host installs a matching interpreter and dependencies on
 first use; this needs network access and may take longer than subsequent starts.
 The manual acceptance check is on Windows. macOS Desktop validation remains
 unverified and does not block the first bundle; automated macOS checks cover the

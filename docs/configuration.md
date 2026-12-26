@@ -218,7 +218,7 @@ written before acknowledgement and reused on retries. See
 `mcp_schema_mode="compact"` omits optional output schemas from `tools/list`; `"full"`
 advertises them. Both preserve input schemas, typed server-side output validation,
 and identical response JSON. Restart the server and refresh client tools after changing
-this setting. `configure` preserves these TOML fields; it does not prompt for them.
+this setting. `configure` preserves these TOML fields; use `configure --section storage` to edit the directory.
 
 ## Prompt time zone
 
@@ -231,7 +231,7 @@ The `period_digest` prompt interprets calendar dates (`YYYY-MM-DD`) as midnight 
 Only IANA zone names are accepted; unknown names are configuration errors. Skipped or
 repeated local midnights are rejected instead of guessed. Aware timestamps keep their own
 offsets. Windows installations include the `tzdata` package because Windows has no system
-zone database. Restart the server after changing it; `configure` preserves the field.
+zone database. Restart the server after changing it; use `configure --section storage` to edit it.
 
 ## Transports and the shared session
 
@@ -335,8 +335,7 @@ RPC steps or five seconds of work before yielding; each RPC keeps its configured
 It publishes only complete snapshots and stops on failure. Network errors preserve
 committed progress and an age-valid snapshot. A later call can resume after any retry
 deadline; there is no periodic polling or automatic delayed retry. Inactive unfinished
-builds expire after 15 minutes, and shutdown cancels the worker. Local `catalog` and
-`configure` wait for progress for up to five minutes.
+builds expire after 15 minutes, and shutdown cancels the worker. Local `catalog` waits up to five minutes. The access section of `configure` fetches folder names directly without scanning dialogs.
 
 Explicit source reads skip the catalog when no configured folder grant or requested
 folder selector is involved. An unknown numeric entity requires a username/link;
@@ -362,13 +361,18 @@ telegram-mcp config check
 telegram-mcp doctor
 telegram-mcp watches list
 telegram-mcp watches inspect jobs
+telegram-mcp watches prune-inactive
 telegram-mcp watches delete jobs
 telegram-mcp watches delete jobs --apply
 telegram-mcp token rotate
 telegram-mcp token rotate --apply
 ```
 
-`config check` validates local TOML and effective environment overrides. An explicitly selected missing file returns an error. `doctor` reports credential presence, session and HTTP lock state, and token readiness offline. Watch maintenance requires the session owner to be stopped and uses only watches bound to the current local Telegram authorization. Inspection shows subscription metadata. Deletion with `--apply` discards that watch and its pending batch.
+`config check` validates local TOML and effective environment overrides. An explicitly selected missing file returns an error. `doctor` reports credential presence, session and HTTP lock state, and token readiness offline. Stop the session owner before watch maintenance. List, inspect and delete operate on the active authorization. Inspection shows subscription metadata. Deletion with `--apply` discards that watch and its pending batch.
+
+After a new login, `watches prune-inactive` previews only aggregate binding, watch and byte counts from other logins. Review the counts and confirm that the current login is the one you want to keep. `watches prune-inactive --apply` irreversibly deletes those older watches and their pending deliveries under the session lease. It never transfers them to the current account.
+
+The watch and outbound databases migrate to schema version 2 on first use. Stop all owners and back up the private state before upgrading. An older binary cannot open the migrated databases. Rolling back to a snapshot can lose newer receipts, so reconcile recent sends before retrying.
 
 Use the full `--apply` flag. The CLI rejects abbreviated options. [Token rotation](#files-and-credentials) reports the target path, port and result without printing the secret.
 

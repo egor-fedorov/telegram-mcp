@@ -148,6 +148,12 @@ Both methods require passing `checks`. GitHub deletes merged branches automatica
 Use `git log --first-parent --oneline main` for a concise history of merged PRs or
 `git log --graph --oneline main` to see the individual commits retained by a merge.
 
+## Reading CI failures
+
+Inspect the failed job's queue time, start and finish times, conclusion, last step and log before attributing a failure to a dependency. A cancellation without steps supplies no test result. Track explicit timeouts separately. Retry only failed jobs on an active PR after a transient runner or network failure. Keep the required `checks` job.
+
+The isolated document worker runs with its own interpreter and OS restrictions. Parent-process line coverage cannot observe the worker entry point. Run `tests/integration/test_extraction_worker.py` for actual subprocess behavior, including resource limits and cleanup. The platform matrix checks native Windows handles and ACLs separately from POSIX permissions.
+
 ## Dependencies and releases
 
 Commit `uv.lock` alongside dependency changes. Review release notes and the lockfile

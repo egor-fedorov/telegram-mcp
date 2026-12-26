@@ -20,6 +20,8 @@ including the R1 separation and subsequent retrieval, transport, and download wo
 
 ## Historical completion records
 
+See the [delivery history through 0.10.0](delivery-history.md) for release decisions and prior validation results.
+
 M0 was implemented in commit `b167044`. At that checkpoint, `make check` passed:
 Ruff format/check, ty, and 110 offline tests. This completion record does not include
 validation against a live Telegram account.

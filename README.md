@@ -95,6 +95,8 @@ do not paste it into client configuration. This is a local, single-user integrat
 
 ## Tools
 
+Use `get_status(compact=true)` to check permissions and journal health on a large account. The server advertises optional actions according to its local configuration. See [watch delivery and acknowledgement](https://github.com/egor-fedorov/telegram-mcp/blob/main/docs/usage.md#save-watch-batches-before-acknowledging) and [recovering an interrupted send](https://github.com/egor-fedorov/telegram-mcp/blob/main/docs/outbound.md#confirm-and-recover-sends).
+
 | Tool | Purpose |
 | --- | --- |
 | `get_status` | Authorization, connection, permitted sources; running server/proxy build identity |
