@@ -86,7 +86,9 @@ def main() -> None:
         with tempfile.TemporaryDirectory(prefix="mcpb-audit-", dir=artifact.parent) as temporary:
             extension = Path(temporary)
             extract_bundle(artifact, extension)
-            subprocess.run(["uv", "audit", "--locked"], cwd=extension, check=True, timeout=180)
+            from check_lock_audit import audit
+
+            raise SystemExit(audit(extension))
     else:
         smoke(artifact, args.python)
 

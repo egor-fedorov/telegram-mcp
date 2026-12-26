@@ -74,8 +74,15 @@ jobs:
       - name: Verify reproducible MCPB bytes
         if: github.event_name != 'schedule'
         run: uv run --locked python scripts/build_mcpb.py --check
+      - name: Audit the complete repository lock
+        id: repository_audit
+        run: uv run --locked python scripts/check_lock_audit.py
       - name: Audit the portable bundle's embedded lockfile
+        if: ${{ !cancelled() && steps.repository_audit.outcome != 'skipped' }}
         run: uv run --locked python scripts/smoke_mcpb.py --audit-only dist/mcpb/*.mcpb
+      - name: Test unlocked wheel resolution with and without extraction
+        if: github.event_name == 'schedule'
+        run: uv run --locked python scripts/smoke_distribution.py --wheel-only
       - name: Save distributions
         if: github.event_name != 'schedule'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

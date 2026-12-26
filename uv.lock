@@ -1133,7 +1133,7 @@ requires-dist = [
     { name = "anyio", specifier = ">=4.15.1,<5" },
     { name = "colorama", marker = "sys_platform == 'win32'", specifier = ">=0.4.6,<1" },
     { name = "httpx2", specifier = ">=2.5,<3" },
-    { name = "mcp", specifier = ">=2.2,<3" },
+    { name = "mcp", specifier = ">=2.4,<3" },
     { name = "opentelemetry-api", specifier = ">=1.45.2" },
     { name = "platformdirs", specifier = ">=4,<5" },
     { name = "portalocker", specifier = ">=4.4.1,<5" },

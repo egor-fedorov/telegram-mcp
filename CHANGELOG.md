@@ -6,6 +6,10 @@ A version entry describes its target artifact. Verify publication on [PyPI](http
 
 ## [Unreleased]
 
+### Maintenance
+
+- Refresh dependencies and CI actions. MCP 2.4 or newer is required for consistent input schemas without redundant field titles.
+
 ### Fixes
 
 - Permission flags now require TOML booleans and folder IDs require integers. [Check older profiles](docs/configuration.md#check-permission-types-when-upgrading) before restarting.

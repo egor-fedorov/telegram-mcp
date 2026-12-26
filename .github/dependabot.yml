@@ -15,12 +15,12 @@ updates:
       mcp:
         patterns: [mcp, mcp-types]
       development-tools:
-        patterns: [pytest, pytest-asyncio, pytest-xdist, execnet, iniconfig, pluggy, ruff, ty]
+        patterns: [coverage, pytest-cov, pytest, pytest-asyncio, pytest-xdist, execnet, iniconfig, pluggy, ruff, ty]
         update-types: [minor, patch]
       runtime-dependencies:
         patterns: ["*"]
         exclude-patterns:
-          [telethon, mcp, mcp-types, pytest, pytest-asyncio, pytest-xdist, execnet,
+          [telethon, mcp, mcp-types, coverage, pytest-cov, pytest, pytest-asyncio, pytest-xdist, execnet,
            iniconfig, pluggy, ruff, ty]
         update-types: [minor, patch]
   - package-ecosystem: github-actions

@@ -43,7 +43,7 @@ with the extraction extra. Clean base-package probes also verify operation witho
 the optional document parsers. CI includes clean-install smoke checks.
 The matrix covers Python 3.12–3.15 on Linux and
 3.12/3.15 on macOS and Windows. The required `checks` job succeeds only when its
-dependencies succeed. Linux 3.12 measures branch coverage and uploads coverage.xml with a 90% gate. The built MCPB lockfile is audited on pull requests, main, releases and a weekly schedule. No Telegram credentials or publishing secrets are needed.
+dependencies succeed. Linux 3.12 measures branch coverage and uploads coverage.xml with a 90% gate. Both the repository lock and the built MCPB lockfile are audited on pull requests, main, releases and a weekly schedule. No Telegram credentials or publishing secrets are needed.
 
 When changing transport behavior, cover standalone STDIO, authenticated local HTTP,
 and the STDIO proxy without a real Telegram account. Shared-client tests should
@@ -154,7 +154,7 @@ Commit `uv.lock` alongside dependency changes. Review release notes and the lock
 diff, then run the appropriate compatibility checks. Dependabot opens update PRs for
 review; it does not merge them automatically. Weekly version updates separate the
 MCP packages, development tools (`pytest`, `pytest-asyncio`, `pytest-xdist`, their
-supporting packages `execnet`, `iniconfig` and `pluggy`, Ruff and ty), and other
+coverage tools `coverage` and `pytest-cov`, supporting packages `execnet`, `iniconfig` and `pluggy`, Ruff and ty), and other
 dependencies. Telethon updates receive their own PRs. Development-tool
 and other dependency groups combine only minor/patch updates; major updates stay
 individual.
